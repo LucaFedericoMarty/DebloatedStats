@@ -183,6 +183,7 @@ fn amd_cpu_has_no_critical_value_or_throttle_count() {
     let mut run = Fixture::new(&amd).start();
 
     let tctl = run.info("0000:00:18.3/Tctl");
+    assert!(tctl.device_name.ends_with("(AMD support is untested)"));
     assert!(tctl.primary);
     assert_eq!(tctl.label, "Package temperature");
     assert_eq!(tctl.critical, None);

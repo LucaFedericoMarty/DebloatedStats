@@ -291,13 +291,12 @@ fn healthy(out: &mut String, run: &RunRecord, baseline: Option<&Baseline>) {
     let own = match baseline.map(|baseline| (baseline, compare(run, baseline))) {
         None => "There is no saved run to compare with yet.".to_string(),
         Some((_, Err(mismatch))) => mismatch.describe().to_string(),
-        Some((baseline, Ok(comparison))) => format!(
-            "It settled at {:.1} °C. {}",
-            baseline.temperature,
-            comparison.describe()
-        )
-        .replacen("It settled", "That run settled", 1)
-        .replacen(". It settled", ". This one settled", 1),
+        Some((baseline, Ok(comparison))) => {
+            let now = comparison
+                .describe()
+                .replacen("It settled", "This one settled", 1);
+            format!("That run settled at {:.1} °C. {now}", baseline.temperature)
+        }
     };
     let _ = write!(
         out,

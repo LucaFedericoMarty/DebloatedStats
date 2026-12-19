@@ -117,6 +117,16 @@ impl Settings {
         }
     }
 
+    /// Shows the main readings of a whole device, or hides all of its readings.
+    pub fn set_device_shown(&mut self, device: &str, show: bool, sensors: &[SensorInfo]) {
+        for sensor in sensors
+            .iter()
+            .filter(|s| s.device == device && (s.primary || !show))
+        {
+            self.set_shown(&sensor.id, show, sensors);
+        }
+    }
+
     /// Moves a sensor one place up or down among the visible ones.
     pub fn move_shown(&mut self, id: &SensorId, up: bool, sensors: &[SensorInfo]) {
         let shown = self.choose(sensors);
@@ -230,6 +240,22 @@ mod tests {
         settings.set_shown(&SensorId("b".into()), true, &sensors());
         settings.set_shown(&SensorId("c".into()), false, &sensors());
         assert_eq!(settings.shown, ids(&["unplugged", "a", "b"]));
+    }
+
+    #[test]
+    fn a_whole_device_can_be_hidden_and_shown() {
+        let mut all = sensors();
+        all.push(SensorInfo::new(Component::Gpu, "gpu", "GPU", "g".into()).primary(true));
+        let mut settings = Settings {
+            shown: ids(&["g", "b", "a"]),
+            ..Settings::default()
+        };
+        settings.set_device_shown("cpu", false, &all);
+        assert_eq!(settings.shown, ids(&["g"]));
+        settings.set_device_shown("cpu", true, &all);
+        assert_eq!(settings.shown, ids(&["g", "a", "c"]), "its main readings");
+        settings.set_device_shown("cpu", true, &all);
+        assert_eq!(settings.shown, ids(&["g", "a", "c"]), "nothing twice");
     }
 
     #[test]

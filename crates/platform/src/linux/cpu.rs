@@ -61,7 +61,11 @@ impl Cpu {
 
 impl Provider for Cpu {
     fn discover(&mut self) -> Vec<SensorInfo> {
-        let model = self.model();
+        let mut model = self.model();
+        if !hwmon::find(&self.root, &["k10temp"]).is_empty() {
+            // Written from documentation, without an AMD CPU to try it on.
+            model += " (AMD support is untested)";
+        }
         let sensor = |id: String| SensorInfo::new(Component::Cpu, DEVICE, &model, id);
         let mut found = Vec::new();
 

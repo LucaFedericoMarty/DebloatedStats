@@ -152,7 +152,7 @@ pub fn compact(ui: &mut Ui, theme: &Theme, groups: &[Group]) {
         ui.spacing_mut().item_spacing.y = 0.0;
         for group in groups {
             ui.add_space(theme.spacing);
-            ui.add(Label::new(RichText::new(group.title).size(em * 1.1)).truncate());
+            ui.add(Label::new(RichText::new(&group.short_title).size(em * 1.1)).truncate());
             for row in &group.rows {
                 ui.add_space(theme.spacing * 0.5);
                 let width = ui.available_width();

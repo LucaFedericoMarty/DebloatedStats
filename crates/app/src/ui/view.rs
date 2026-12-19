@@ -11,6 +11,9 @@ use std::sync::Arc;
 pub struct Group {
     pub title: &'static str,
     pub device_name: String,
+    /// Title for narrow places. Includes the device if the title alone would
+    /// leave open which one is meant.
+    pub short_title: String,
     pub rows: Vec<Row>,
 }
 
@@ -48,12 +51,22 @@ pub fn groups(settings: &Settings, sensors: &[SensorInfo], history: &[Arc<Sample
                 Group {
                     title: component_name(sensor.component),
                     device_name: sensor.device_name.clone(),
+                    short_title: String::new(),
                     rows: vec![row],
                 },
             )),
         }
     }
-    groups.into_iter().map(|(_, group)| group).collect()
+    let mut groups: Vec<Group> = groups.into_iter().map(|(_, group)| group).collect();
+    for i in 0..groups.len() {
+        let title = groups[i].title;
+        let alone = groups.iter().filter(|g| g.title == title).count() == 1;
+        groups[i].short_title = match alone {
+            true => title.into(),
+            false => format!("{title}: {}", groups[i].device_name),
+        };
+    }
+    groups
 }
 
 fn row(sensor: &SensorInfo, sensors: &[SensorInfo], history: &[Arc<Sample>]) -> Row {
@@ -233,6 +246,23 @@ mod tests {
             ]
         );
         assert_eq!(groups[1].device_name, "Core i5");
+    }
+
+    #[test]
+    fn two_devices_of_a_kind_are_told_apart_in_narrow_places() {
+        let drive = |device: &str, name: &str| {
+            SensorInfo::new(Component::Storage, device, name, device.into()).primary(true)
+        };
+        let mut sensors = sensors();
+        sensors.extend([drive("a", "Kingston"), drive("b", "Samsung")]);
+        let titles: Vec<_> = groups(&Settings::default(), &sensors, &[])
+            .into_iter()
+            .map(|g| g.short_title)
+            .collect();
+        assert_eq!(
+            titles,
+            ["CPU", "Memory", "Storage: Kingston", "Storage: Samsung"]
+        );
     }
 
     #[test]

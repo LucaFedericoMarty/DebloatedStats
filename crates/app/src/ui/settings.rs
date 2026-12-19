@@ -129,7 +129,16 @@ fn choose(ui: &mut Ui, window: &mut Window, sensors: &[SensorInfo]) {
             device[0].device_name
         );
         ui.add_space(4.0);
-        ui.add(Label::new(RichText::new(name).weak()).truncate());
+        let mut any = device.iter().any(|s| visible.contains(&s.id));
+        if ui
+            .checkbox(&mut any, RichText::new(name).strong())
+            .changed()
+        {
+            window
+                .settings
+                .set_device_shown(&device[0].device, any, sensors);
+            window.settings_changed();
+        }
         Grid::new(&device[0].device)
             .num_columns(columns)
             .min_col_width(width)

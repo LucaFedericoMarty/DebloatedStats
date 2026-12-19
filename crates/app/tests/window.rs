@@ -115,6 +115,19 @@ fn choosing_a_reading_shows_it_and_is_remembered() {
 }
 
 #[test]
+fn a_whole_component_can_be_hidden_and_shown() {
+    let mut app = App::open();
+    app.click("Settings");
+    app.click("CPU: Core i5");
+    app.click("Readings");
+    assert!(app.sees("Nothing to show. Choose readings in Settings."));
+    app.click("Settings");
+    app.click("CPU: Core i5");
+    app.click("Readings");
+    assert!(app.sees("41.0 °C"));
+}
+
+#[test]
 fn compact_mode_still_shows_the_readings_and_is_remembered() {
     let mut app = App::open();
     app.click("Compact");
