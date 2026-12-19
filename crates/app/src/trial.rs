@@ -1,15 +1,18 @@
 //! A supervised stress test from the command line, for trying out a new workload
 //! before it is offered in the window. Debug builds only.
 
+use crate::results::baselines;
 use crate::supervisor::{Supervisor, TestRequest, worker_command};
 use ds_core::display::format_reading;
 use ds_core::reading::{Component, Kind};
+use std::path::Path;
 use std::process::ExitCode;
 use std::thread::sleep;
 use std::time::Duration;
 
-/// Runs `workload` on the first part it fits, and saves the report in `data`.
-pub fn run(workload: &str, seconds: u64, data: &str) -> ExitCode {
+/// Runs `workload` on the first part it fits, and saves the report in `data`. A
+/// run that passes can also become the baseline for later ones.
+pub fn run(workload: &str, seconds: u64, data: &str, save_baseline: bool) -> ExitCode {
     let part = if workload == "gpu" {
         Component::Gpu
     } else {
@@ -89,6 +92,19 @@ pub fn run(workload: &str, seconds: u64, data: &str) -> ExitCode {
                 result.verdict.reasons.join(" ")
             );
             println!("{}", result.folder.display());
+            if let Some(comparison) = result.comparison {
+                println!("{comparison}");
+            }
+            if save_baseline {
+                match result
+                    .candidate
+                    .map(|c| c.save(&baselines(Path::new(data))))
+                {
+                    Some(Ok(())) => println!("Saved as the baseline"),
+                    Some(Err(e)) => println!("Could not save the baseline: {e}"),
+                    None => println!("Not a pass, so not saved as a baseline"),
+                }
+            }
             return ExitCode::SUCCESS;
         }
         sleep(Duration::from_secs(1));

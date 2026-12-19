@@ -37,8 +37,18 @@ fn main() -> ExitCode {
         }
         #[cfg(debug_assertions)]
         ["--trial", workload, "--seconds", seconds, "--data", folder] => {
-            debloatedstats::trial::run(workload, seconds.parse().unwrap_or(0), folder)
+            debloatedstats::trial::run(workload, seconds.parse().unwrap_or(0), folder, false)
         }
+        #[cfg(debug_assertions)]
+        [
+            "--trial",
+            workload,
+            "--seconds",
+            seconds,
+            "--data",
+            folder,
+            "--save-baseline",
+        ] => debloatedstats::trial::run(workload, seconds.parse().unwrap_or(0), folder, true),
         #[cfg(debug_assertions)]
         ["--drill", folder] => debloatedstats::drill::run(folder),
         _ => {
