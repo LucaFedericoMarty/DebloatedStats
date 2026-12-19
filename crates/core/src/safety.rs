@@ -82,6 +82,9 @@ pub enum Refusal {
     },
     OnBattery,
     AlreadyRunning,
+    /// Results could not be saved.
+    CannotSave(String),
+    CannotStart(String),
 }
 
 impl fmt::Display for Refusal {
@@ -104,6 +107,8 @@ impl fmt::Display for Refusal {
             ),
             Refusal::OnBattery => write!(f, "The PC is running on battery. Plug it in first."),
             Refusal::AlreadyRunning => write!(f, "Another test is already running."),
+            Refusal::CannotSave(why) => write!(f, "The results could not be saved: {why}."),
+            Refusal::CannotStart(why) => write!(f, "The test could not be started: {why}."),
         }
     }
 }

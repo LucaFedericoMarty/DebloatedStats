@@ -15,6 +15,12 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         [] => open_window(),
+        // Not for people: the app starts itself this way to run a stress test.
+        ["--worker", workload, "--seconds", seconds] => {
+            ds_stress::worker::main(workload, seconds.parse().unwrap_or(0))
+        }
+        #[cfg(debug_assertions)]
+        ["--drill"] => debloatedstats::drill::run(),
         _ => {
             eprintln!("usage: debloatedstats [--print]");
             ExitCode::from(2)
