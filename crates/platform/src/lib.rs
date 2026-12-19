@@ -17,3 +17,10 @@ pub fn provider() -> Box<dyn Provider> {
 pub fn on_battery() -> bool {
     linux::on_battery(std::path::Path::new("/"))
 }
+
+/// Operating system and kernel version. Leaves out the computer's name.
+#[cfg(target_os = "linux")]
+pub fn system() -> String {
+    let version = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    format!("Linux {}", version.trim()).trim_end().to_string()
+}

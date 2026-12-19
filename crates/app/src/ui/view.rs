@@ -1,7 +1,7 @@
 //! Works out what each row shows. No drawing here, so it can be tested.
 
-use ds_core::display::{format_reading, format_value};
-use ds_core::reading::{Component, Kind, Reading, Sample, SensorId, SensorInfo};
+use ds_core::display::{component_name, format_reading, format_value};
+use ds_core::reading::{Kind, Reading, Sample, SensorId, SensorInfo};
 use ds_core::safety::hardware_limit;
 use ds_core::settings::Settings;
 use std::sync::Arc;
@@ -46,7 +46,7 @@ pub fn groups(settings: &Settings, sensors: &[SensorInfo], history: &[Arc<Sample
             None => groups.push((
                 &sensor.device,
                 Group {
-                    title: title(sensor.component),
+                    title: component_name(sensor.component),
                     device_name: sensor.device_name.clone(),
                     rows: vec![row],
                 },
@@ -54,15 +54,6 @@ pub fn groups(settings: &Settings, sensors: &[SensorInfo], history: &[Arc<Sample
         }
     }
     groups.into_iter().map(|(_, group)| group).collect()
-}
-
-pub fn title(component: Component) -> &'static str {
-    match component {
-        Component::Cpu => "CPU",
-        Component::Gpu => "Graphics",
-        Component::Ram => "Memory",
-        Component::Storage => "Storage",
-    }
 }
 
 fn row(sensor: &SensorInfo, sensors: &[SensorInfo], history: &[Arc<Sample>]) -> Row {
@@ -170,6 +161,7 @@ fn total(sensor: &SensorInfo, sensors: &[SensorInfo], history: &[Arc<Sample>]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ds_core::reading::Component;
     use std::time::Duration;
 
     fn sensors() -> Vec<SensorInfo> {

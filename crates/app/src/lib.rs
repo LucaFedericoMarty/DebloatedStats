@@ -3,6 +3,7 @@
 #[cfg(debug_assertions)]
 pub mod drill;
 pub mod paths;
+pub mod results;
 pub mod sampler;
 pub mod supervisor;
 pub mod ui;

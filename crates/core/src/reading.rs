@@ -19,7 +19,8 @@ pub enum Component {
 }
 
 /// The quantity being measured. Each kind has exactly one unit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Kind {
     Usage,
     Temperature,
@@ -50,7 +51,7 @@ impl Kind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SensorInfo {
     pub id: SensorId,
     pub component: Component,

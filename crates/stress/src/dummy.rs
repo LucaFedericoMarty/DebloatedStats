@@ -14,6 +14,8 @@ enum Dummy {
     Hangs,
     /// Reports a wrong result.
     Wrong,
+    /// Reports a wrong result while being stopped.
+    WrongAtTheEnd,
     Crashes,
 }
 
@@ -22,6 +24,7 @@ pub fn find(name: &str) -> Option<Box<dyn Workload>> {
         "dummy" => Dummy::Good,
         "dummy-hang" => Dummy::Hangs,
         "dummy-wrong" => Dummy::Wrong,
+        "dummy-late-wrong" => Dummy::WrongAtTheEnd,
         "dummy-crash" => Dummy::Crashes,
         _ => return None,
     }))
@@ -34,6 +37,11 @@ impl Workload for Dummy {
             let _ = events.send(FromWorker::Progress { blocks });
             match self {
                 Dummy::Good if stop.load(Ordering::SeqCst) => return,
+                Dummy::WrongAtTheEnd if stop.load(Ordering::SeqCst) => {
+                    let detail = "made-up late error".into();
+                    let _ = events.send(FromWorker::CalcError { detail });
+                    return;
+                }
                 Dummy::Hangs => loop {
                     sleep(Duration::from_secs(60));
                 },

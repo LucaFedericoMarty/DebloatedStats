@@ -4,12 +4,14 @@
 //! The supervising thread never reads a sensor or writes to a pipe itself, so
 //! nothing that hangs can stop it from ending the test.
 
+use crate::results::{Saver, TestResult, lock};
 use ds_core::reading::{Component, Provider, Reading, Sample, SensorId, SensorInfo};
+use ds_core::run::{RunRecord, TestInfo};
 use ds_core::safety::{Action, PATIENCE, PreflightInput, Refusal, StopReason, Watchdog, preflight};
 use ds_stress::protocol::{FromWorker, ToWorker};
-use std::fs::{self, File, TryLockError};
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -31,8 +33,12 @@ pub struct TestRequest {
     pub duration: Duration,
     pub user_limit: Option<f64>,
     pub on_battery: bool,
-    /// Held while a test runs, so there is only ever one.
-    pub lock_file: PathBuf,
+    /// Name of the workload, as the worker knows it.
+    pub workload: String,
+    pub test_version: u32,
+    pub room_temperature: Option<f64>,
+    /// Folder for reports, and for the lock that allows one test at a time.
+    pub data: PathBuf,
 }
 
 /// What is known about a test so far.
@@ -43,8 +49,11 @@ pub struct Status {
     pub samples: Vec<Arc<Sample>>,
     /// Details of an error, if there was one.
     pub detail: Option<String>,
-    /// Set once the worker is gone.
+    pub calculation_errors: u32,
+    /// Set once the worker is gone and the results are saved.
     pub ended: Option<StopReason>,
+    /// Set together with `ended`.
+    pub result: Option<TestResult>,
 }
 
 pub struct Supervisor {
@@ -71,8 +80,8 @@ impl Supervisor {
         mut provider: Box<dyn Provider>,
         mut worker: Command,
     ) -> Result<Supervisor, Vec<Refusal>> {
-        let lock =
-            lock(&request.lock_file).map_err(|e| vec![Refusal::CannotSave(e.to_string())])?;
+        let cannot_save = |e: io::Error| vec![Refusal::CannotSave(e.to_string())];
+        let lock = lock(&request.data).map_err(cannot_save)?;
         let sensors = provider.discover();
         let guards = preflight(&PreflightInput {
             part: request.part,
@@ -84,12 +93,18 @@ impl Supervisor {
             test_running: lock.is_none(),
         })?;
 
-        let cannot_start = |e: io::Error| vec![Refusal::CannotStart(e.to_string())];
-        let mut child = worker
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(cannot_start)?;
+        let limits: Vec<_> = guards.iter().map(|g| (g.id.clone(), g.limit)).collect();
+        let info = info(&request, &sensors);
+        let saver = Saver::start(&request.data, &info, &sensors, &limits).map_err(cannot_save)?;
+
+        let started = worker.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
+        let mut child = match started {
+            Ok(child) => child,
+            Err(e) => {
+                saver.discard();
+                return Err(vec![Refusal::CannotStart(e.to_string())]);
+            }
+        };
         let worker_pid = child.id();
 
         let (events, inbox) = mpsc::channel();
@@ -111,7 +126,12 @@ impl Supervisor {
             orders,
             child,
             status: status.clone(),
+            saver,
+            info,
+            sensors: sensors.clone(),
+            limits,
             last_held: false,
+            worker_gone: false,
         };
         thread::spawn(move || {
             let _over = over_sender;
@@ -160,17 +180,59 @@ struct Supervision {
     orders: Option<Sender<ToWorker>>,
     child: Child,
     status: Arc<Mutex<Status>>,
+    saver: Saver,
+    info: TestInfo,
+    sensors: Vec<SensorInfo>,
+    limits: Vec<(SensorId, f64)>,
     /// Whether the latest look at the sensors was not good enough.
     last_held: bool,
+    /// Whether the worker's side of the pipe has closed.
+    worker_gone: bool,
 }
 
 impl Supervision {
     fn run(mut self, lock: Option<File>) {
         let reason = self.watch();
         self.end_worker();
+        self.hear_last_words();
+
+        let status = lock_status(&self.status).clone();
+        let record = RunRecord {
+            info: self.info,
+            sensors: self.sensors,
+            limits: self.limits,
+            samples: status.samples,
+            elapsed: status.elapsed,
+            blocks: status.blocks,
+            calculation_errors: status.calculation_errors,
+            reason: reason.clone(),
+            detail: status.detail,
+        };
+        let result = self.saver.finish(&record, None);
         // Free the way for the next test before saying that this one is over.
         drop(lock);
-        lock_status(&self.status).ended = Some(reason);
+        let mut status = lock_status(&self.status);
+        status.ended = Some(reason);
+        status.result = Some(result);
+    }
+
+    /// The worker may have found an error while it was being stopped.
+    fn hear_last_words(&mut self) {
+        // One deadline for all of it: sensor readings keep arriving here too.
+        let deadline = Instant::now() + INTERVAL;
+        while !self.worker_gone {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.inbox.recv_timeout(left) {
+                Ok(Event::Worker(
+                    message @ (FromWorker::CalcError { .. } | FromWorker::Progress { .. }),
+                )) => {
+                    self.hear(message);
+                }
+                Ok(Event::WorkerGone) | Err(_) => return,
+                Ok(_) if left.is_zero() => return,
+                Ok(_) => {}
+            }
+        }
     }
 
     fn watch(&mut self) -> StopReason {
@@ -193,6 +255,7 @@ impl Supervision {
                     let fresh = self.start.elapsed().saturating_sub(at) < PATIENCE / 2;
                     let outcome = self.look(if fresh { &readings } else { &[] });
                     let sample = Arc::new(Sample { at, readings });
+                    self.saver.add(sample.clone());
                     lock_status(&self.status).samples.push(sample);
                     outcome
                 }
@@ -201,7 +264,10 @@ impl Supervision {
                     self.look(&[])
                 }
                 Ok(Event::Worker(message)) => self.hear(message),
-                Ok(Event::WorkerGone) => Some(StopReason::WorkerCrashed),
+                Ok(Event::WorkerGone) => {
+                    self.worker_gone = true;
+                    Some(StopReason::WorkerCrashed)
+                }
                 Ok(Event::UserStop) | Err(RecvTimeoutError::Disconnected) => {
                     Some(StopReason::UserStopped)
                 }
@@ -233,6 +299,7 @@ impl Supervision {
                 return None;
             }
             FromWorker::CalcError { detail } => {
+                lock_status(&self.status).calculation_errors += 1;
                 self.detail(&detail);
                 StopReason::CalculationError
             }
@@ -295,20 +362,6 @@ fn lock_status(status: &Mutex<Status>) -> MutexGuard<'_, Status> {
     status.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Returns `None` if another test holds the lock. The system releases it even if
-/// the app crashes.
-fn lock(path: &Path) -> io::Result<Option<File>> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let file = File::create(path)?;
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(TryLockError::WouldBlock) => Ok(None),
-        Err(TryLockError::Error(e)) => Err(e),
-    }
-}
-
 fn give_orders(mut input: ChildStdin) -> Sender<ToWorker> {
     let (sender, orders) = mpsc::channel::<ToWorker>();
     thread::spawn(move || {
@@ -354,6 +407,25 @@ fn sample(mut provider: Box<dyn Provider>, start: Instant, events: Sender<Event>
             thread::sleep(next.saturating_duration_since(Instant::now()));
         }
     });
+}
+
+fn info(request: &TestRequest, sensors: &[SensorInfo]) -> TestInfo {
+    let device = sensors.iter().find(|s| s.device == request.device);
+    TestInfo {
+        part: request.part,
+        device: request.device.clone(),
+        device_name: device.map(|s| s.device_name.clone()).unwrap_or_default(),
+        workload: request.workload.clone(),
+        test_version: request.test_version,
+        seconds: request.duration.as_secs(),
+        started: jiff::ZonedDateTime::now()
+            .strftime("%Y-%m-%d %H:%M")
+            .to_string(),
+        room_temperature: request.room_temperature,
+        user_limit: request.user_limit,
+        system: ds_platform::system(),
+        app_version: env!("CARGO_PKG_VERSION").into(),
+    }
 }
 
 /// The command that runs this same program as a worker.

@@ -20,7 +20,7 @@ fn main() -> ExitCode {
             ds_stress::worker::main(workload, seconds.parse().unwrap_or(0))
         }
         #[cfg(debug_assertions)]
-        ["--drill"] => debloatedstats::drill::run(),
+        ["--drill", folder] => debloatedstats::drill::run(folder),
         _ => {
             eprintln!("usage: debloatedstats [--print]");
             ExitCode::from(2)

@@ -57,7 +57,7 @@ impl Provider for FakeCpu {
 
 /// A whole app with a running test, for drills that kill or freeze the app.
 /// Prints the worker's process id.
-pub fn run() -> std::process::ExitCode {
+pub fn run(data: &str) -> std::process::ExitCode {
     use crate::supervisor::{Supervisor, TestRequest, worker_command};
     let duration = Duration::from_secs(60);
     let request = TestRequest {
@@ -66,9 +66,11 @@ pub fn run() -> std::process::ExitCode {
         duration,
         user_limit: None,
         on_battery: false,
-        lock_file: std::env::temp_dir().join(format!("ds-drill-{}.lock", std::process::id())),
+        workload: "dummy".into(),
+        test_version: 1,
+        room_temperature: None,
+        data: data.into(),
     };
-    let lock_file = request.lock_file.clone();
     let provider = Box::new(FakeCpu::new(Behaviour::Safe));
     let started = worker_command("dummy", duration)
         .map_err(|e| format!("{e}"))
@@ -80,8 +82,6 @@ pub fn run() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    // Still locked while open, and leaves nothing behind when killed.
-    let _ = std::fs::remove_file(lock_file);
     println!("{}", supervisor.worker_pid());
     while supervisor.status().ended.is_none() {
         std::thread::sleep(Duration::from_millis(50));

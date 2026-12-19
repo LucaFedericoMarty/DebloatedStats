@@ -1,8 +1,10 @@
 //! Statistics over recorded samples.
 
 use crate::reading::{Sample, SensorId};
+use serde::{Deserialize, Serialize};
+use std::borrow::Borrow;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Summary {
     pub min: f64,
     pub avg: f64,
@@ -15,14 +17,15 @@ pub struct Summary {
 ///
 /// If no value falls in the second half of the run, the settled average is the
 /// overall average.
-pub fn summarize(samples: &[Sample], id: &SensorId) -> Option<Summary> {
-    let start = samples.first()?.at;
-    let end = samples.last()?.at;
+pub fn summarize<S: Borrow<Sample>>(samples: &[S], id: &SensorId) -> Option<Summary> {
+    let start = samples.first()?.borrow().at;
+    let end = samples.last()?.borrow().at;
     let halfway = start + end.saturating_sub(start) / 2;
 
     let values: Vec<_> = samples
         .iter()
-        .filter_map(|s| Some((s.at, s.get(id)?.value()?)))
+        .map(Borrow::borrow)
+        .filter_map(|s: &Sample| Some((s.at, s.get(id)?.value()?)))
         .collect();
 
     let avg = mean(values.iter().map(|(_, v)| *v))?;
@@ -115,7 +118,7 @@ mod tests {
 
     #[test]
     fn no_values_gives_no_summary() {
-        assert_eq!(summarize(&[], &id()), None);
+        assert_eq!(summarize::<Sample>(&[], &id()), None);
         assert_eq!(summarize(&samples(&[Reading::NotSupported]), &id()), None);
         let other = SensorId("gpu/edge".into());
         assert_eq!(summarize(&samples(&[Reading::Value(1.0)]), &other), None);

@@ -4,9 +4,11 @@
 #![cfg(all(target_os = "linux", debug_assertions))]
 
 use debloatedstats::drill::{Behaviour, FakeCpu};
+use debloatedstats::results::recover_interrupted;
 use debloatedstats::supervisor::{Status, Supervisor, TestRequest};
 use ds_core::reading::Component;
 use ds_core::safety::{Refusal, StopReason};
+use ds_core::verdict::Level;
 use ds_stress::protocol::{FromWorker, ToWorker};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -78,7 +80,10 @@ fn request(folder: &Path, duration: f64) -> TestRequest {
         duration: seconds(duration),
         user_limit: None,
         on_battery: false,
-        lock_file: folder.join("data/test.lock"),
+        workload: "dummy".into(),
+        test_version: 1,
+        room_temperature: Some(21.5),
+        data: folder.join("data"),
     }
 }
 
@@ -387,9 +392,10 @@ fn closing_the_test_ends_the_load() {
 }
 
 /// Starts a whole app that runs a test, and returns it with its worker's id.
-fn app_with_test() -> (Child, u32) {
+fn app_with_test(folder: &Path) -> (Child, u32) {
     let mut app = Command::new(APP)
         .arg("--drill")
+        .arg(folder)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -405,7 +411,8 @@ fn app_with_test() -> (Child, u32) {
 
 #[test]
 fn killing_the_app_ends_the_load() {
-    let (mut app, worker) = app_with_test();
+    let folder = tempfile::tempdir().unwrap();
+    let (mut app, worker) = app_with_test(folder.path());
     signal(app.id(), "-KILL");
     assert!(gone_within(worker, DEADLINE));
     app.wait().unwrap();
@@ -413,10 +420,113 @@ fn killing_the_app_ends_the_load() {
 
 #[test]
 fn freezing_the_app_ends_the_load() {
-    let (mut app, worker) = app_with_test();
+    let folder = tempfile::tempdir().unwrap();
+    let (mut app, worker) = app_with_test(folder.path());
     signal(app.id(), "-STOP");
     let gone = gone_within(worker, DEADLINE);
     signal(app.id(), "-KILL");
     app.wait().unwrap();
     assert!(gone);
+}
+
+// Results
+
+fn files(folder: &Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_finished_test_leaves_a_complete_report() {
+    let test = start(Behaviour::Safe, worker("dummy", 2), 2.0);
+    test.ended(seconds(5.0));
+    let result = test.supervisor.status().result.unwrap();
+    assert_eq!(
+        (result.verdict.level, result.save_error),
+        (Level::Pass, None)
+    );
+    assert_eq!(
+        files(&result.folder),
+        ["report.html", "samples.csv", "summary.json"]
+    );
+    let csv = std::fs::read_to_string(result.folder.join("samples.csv")).unwrap();
+    assert!(csv.lines().count() >= 7, "{csv}");
+    let html = std::fs::read_to_string(result.folder.join("report.html")).unwrap();
+    assert!(html.contains("21.5 °C") && html.contains("Made-up CPU"));
+}
+
+#[test]
+fn an_error_found_while_stopping_still_fails() {
+    let test = start(Behaviour::Safe, worker("dummy-late-wrong", 60), 60.0);
+    test.working();
+    test.supervisor.stop();
+    assert_eq!(test.ended(seconds(2.0)), StopReason::UserStopped);
+    assert_eq!(
+        test.supervisor.status().result.unwrap().verdict.level,
+        Level::Fail
+    );
+}
+
+#[test]
+fn nothing_starts_if_results_cannot_be_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("data"), "a file, not a folder").unwrap();
+    let provider = Box::new(FakeCpu::new(Behaviour::Safe));
+    let result = Supervisor::start(request(folder.path(), 60.0), provider, worker("dummy", 60));
+    assert!(matches!(
+        result.err().as_deref(),
+        Some([Refusal::CannotSave(_)])
+    ));
+}
+
+#[test]
+fn a_disk_problem_during_the_test_does_not_hide_the_verdict() {
+    use std::os::unix::fs::PermissionsExt;
+    let test = start(Behaviour::Safe, worker("dummy", 60), 60.0);
+    test.working();
+    let reports = test.folder.path().join("data/reports");
+    let run = std::fs::read_dir(&reports)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o555)).unwrap();
+    test.supervisor.stop();
+    test.ended(seconds(2.0));
+    let result = test.supervisor.status().result.unwrap();
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(result.verdict.level, Level::Inconclusive);
+    assert!(result.save_error.is_some());
+}
+
+#[test]
+fn a_test_cut_off_by_a_crash_gets_its_report_later() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut app, worker) = app_with_test(folder.path());
+    std::thread::sleep(seconds(2.5));
+    assert!(
+        recover_interrupted(folder.path()).is_none(),
+        "it is still running"
+    );
+    signal(app.id(), "-KILL");
+    app.wait().unwrap();
+    assert!(gone_within(worker, DEADLINE));
+
+    let result = recover_interrupted(folder.path()).unwrap();
+    assert_eq!(result.verdict.level, Level::Inconclusive);
+    assert_eq!(
+        files(&result.folder),
+        ["report.html", "samples.csv", "summary.json"]
+    );
+    let csv = std::fs::read_to_string(result.folder.join("samples.csv")).unwrap();
+    assert!(
+        csv.lines().count() > 5,
+        "the readings before the crash were kept: {csv}"
+    );
+    assert!(recover_interrupted(folder.path()).is_none(), "only once");
 }

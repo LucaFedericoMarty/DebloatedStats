@@ -108,6 +108,10 @@ fn control(workload: Box<dyn Workload>, duration: Duration) -> ! {
         match inbox.recv_timeout(left) {
             Ok(Event::WorkloadEnded) | Err(_) => running = false,
             Ok(_) if left.is_zero() => running = false,
+            // An error found while stopping still counts.
+            Ok(Event::Reported(message)) => {
+                let _ = say.send(message);
+            }
             Ok(_) => {}
         }
     }

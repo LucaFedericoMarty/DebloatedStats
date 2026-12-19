@@ -1,7 +1,7 @@
 //! The settings screen.
 
-use super::view::title;
 use super::{Window, fonts};
+use ds_core::display::component_name;
 use ds_core::reading::SensorInfo;
 use ds_core::theme::{Color, Theme};
 use egui::{ComboBox, Grid, Label, RichText, ScrollArea, Slider, TextEdit, Ui};
@@ -123,7 +123,11 @@ fn choose(ui: &mut Ui, window: &mut Window, sensors: &[SensorInfo]) {
     let width = window.theme.text_size * 17.0;
     let columns = ((ui.available_width() / width) as usize).clamp(1, 4);
     for device in sensors.chunk_by(|a, b| a.device == b.device) {
-        let name = format!("{}: {}", title(device[0].component), device[0].device_name);
+        let name = format!(
+            "{}: {}",
+            component_name(device[0].component),
+            device[0].device_name
+        );
         ui.add_space(4.0);
         ui.add(Label::new(RichText::new(name).weak()).truncate());
         Grid::new(&device[0].device)
@@ -159,7 +163,7 @@ fn order(ui: &mut Ui, window: &mut Window, sensors: &[SensorInfo]) {
             {
                 moved = Some((&sensor.id, false));
             }
-            let name = format!("{} · {}", title(sensor.component), sensor.label);
+            let name = format!("{} · {}", component_name(sensor.component), sensor.label);
             ui.add(Label::new(name).truncate());
         });
     }

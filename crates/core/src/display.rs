@@ -1,7 +1,16 @@
 //! Turning readings into text. Always uses a decimal point, whatever the
 //! system language.
 
-use crate::reading::{Kind, Reading};
+use crate::reading::{Component, Kind, Reading};
+
+pub fn component_name(component: Component) -> &'static str {
+    match component {
+        Component::Cpu => "CPU",
+        Component::Gpu => "Graphics",
+        Component::Ram => "Memory",
+        Component::Storage => "Storage",
+    }
+}
 
 pub fn format_value(kind: Kind, value: f64) -> String {
     let (number, unit) = match kind {
@@ -20,6 +29,16 @@ pub fn format_reading(kind: Kind, reading: &Reading) -> String {
         Reading::NeedsPermission => "needs permission".into(),
         Reading::NotSupported => "not supported".into(),
         Reading::Error(reason) => format!("error: {reason}"),
+    }
+}
+
+/// A length of time, such as "4 min 12 s".
+pub fn format_duration(duration: std::time::Duration) -> String {
+    let seconds = duration.as_secs();
+    match (seconds / 60, seconds % 60) {
+        (0, s) => format!("{s} s"),
+        (m, 0) => format!("{m} min"),
+        (m, s) => format!("{m} min {s} s"),
     }
 }
 
@@ -53,6 +72,15 @@ mod tests {
         assert_eq!(format_value(Kind::Fan, 1200.0), "1200 RPM");
         assert_eq!(format_value(Kind::Voltage, 0.743), "0.743 V");
         assert_eq!(format_value(Kind::ThrottleCount, 3.0), "3");
+    }
+
+    #[test]
+    fn durations_are_written_in_minutes_and_seconds() {
+        let show = |s| format_duration(std::time::Duration::from_secs(s));
+        assert_eq!(
+            [show(45), show(120), show(252)],
+            ["45 s", "2 min", "4 min 12 s"]
+        );
     }
 
     #[test]
