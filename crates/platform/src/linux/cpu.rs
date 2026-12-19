@@ -52,7 +52,8 @@ impl Cpu {
             .ok()
             .and_then(|text| {
                 let line = text.lines().find(|l| l.starts_with("model name"))?;
-                Some(line.split_once(':')?.1.trim().to_string())
+                let name = line.split_once(':')?.1.trim();
+                Some(name.replace("(R)", "").replace("(TM)", ""))
             })
             .unwrap_or_else(|| "CPU".into())
     }
@@ -133,8 +134,12 @@ impl Provider for Cpu {
                 let main = !has_main
                     && (channel.label.starts_with("Package id") || channel.label == "Tctl");
                 has_main |= main;
+                let label = match channel.label.as_str() {
+                    _ if main => "Package temperature".to_string(),
+                    other => format!("{other} temperature"),
+                };
                 let info = sensor(format!("{}/{}", chip.device, channel.label))
-                    .measures(Kind::Temperature, channel.label)
+                    .measures(Kind::Temperature, label)
                     .primary(main)
                     .critical(channel.critical);
                 self.temperatures.push((info.id.clone(), channel.input));

@@ -46,6 +46,10 @@ impl Provider for Storage {
         for chip in hwmon::find(&self.root, &["nvme"]) {
             let (address, model) = nvme_identity(&self.root, &chip.device);
             for channel in chip.temperatures() {
+                let label = match channel.label.as_str() {
+                    "Composite" => "Temperature".to_string(),
+                    other => format!("{other} temperature"),
+                };
                 let info = SensorInfo::new(
                     Component::Storage,
                     &address,
@@ -54,7 +58,7 @@ impl Provider for Storage {
                 )
                 .primary(channel.label == "Composite")
                 .critical(channel.critical)
-                .measures(Kind::Temperature, channel.label);
+                .measures(Kind::Temperature, label);
                 self.temperatures.push((info.id.clone(), channel.input));
                 found.push(info);
             }

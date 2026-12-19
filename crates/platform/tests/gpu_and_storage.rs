@@ -168,6 +168,11 @@ fn reads_drive_temperatures_under_a_stable_name() {
     assert_eq!(main.critical, Some(84.85));
     assert!(main.primary);
     assert!(!run.info("0000:05:00.0/Sensor 1").primary);
+    assert_eq!(main.label, "Temperature");
+    assert_eq!(
+        run.info("0000:05:00.0/Sensor 1").label,
+        "Sensor 1 temperature"
+    );
     assert_eq!(
         run.sample().get("0000:05:00.0/Composite"),
         &Reading::Value(40.85)

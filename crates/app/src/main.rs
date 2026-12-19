@@ -1,3 +1,5 @@
+use debloatedstats::paths::Paths;
+use debloatedstats::ui::{FULL_SIZE, Window};
 use ds_core::display::format_reading;
 use ds_core::reading::Reading;
 use std::collections::HashMap;
@@ -12,9 +14,46 @@ fn main() -> ExitCode {
             print_readings();
             ExitCode::SUCCESS
         }
+        [] => open_window(),
         _ => {
-            eprintln!("usage: debloatedstats --print");
+            eprintln!("usage: debloatedstats [--print]");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn open_window() -> ExitCode {
+    let Some(paths) = Paths::of_user() else {
+        eprintln!("No home folder found, so there is nowhere to keep settings.");
+        return ExitCode::FAILURE;
+    };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_app_id("debloatedstats")
+            .with_inner_size(FULL_SIZE)
+            .with_min_inner_size([320.0, 240.0]),
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "DebloatedStats",
+        options,
+        Box::new(|cc| {
+            let ctx = cc.egui_ctx.clone();
+            let window = Window::new(ds_platform::provider(), paths, move || {
+                ctx.request_repaint()
+            });
+            if window.size() != FULL_SIZE {
+                let size = egui::ViewportCommand::InnerSize(window.size());
+                cc.egui_ctx.send_viewport_cmd(size);
+            }
+            Ok(Box::new(window))
+        }),
+    );
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Could not open the window: {e}");
+            ExitCode::FAILURE
         }
     }
 }

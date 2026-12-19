@@ -111,6 +111,20 @@ impl Theme {
         write_atomic(&theme_file(folder, name)?, text.as_bytes())
     }
 
+    /// A name for a new theme that is not taken yet.
+    pub fn free_name(folder: &Path) -> String {
+        let taken = Theme::names(folder);
+        let numbered = (2..).map(|n| format!("My theme {n}"));
+        std::iter::once("My theme".to_string())
+            .chain(numbered)
+            .find(|name| !taken.contains(name))
+            .unwrap_or_default()
+    }
+
+    pub fn is_built_in(name: &str) -> bool {
+        Theme::built_in(name).is_some()
+    }
+
     /// Built-in themes first, then saved ones by name.
     pub fn names(folder: &Path) -> Vec<String> {
         let mut saved: Vec<String> = fs::read_dir(folder)
@@ -179,6 +193,15 @@ mod tests {
                 .contains("\"#ff007f\"")
         );
         assert_eq!(Theme::names(&folder), ["dark", "light", "Neón 2"]);
+    }
+
+    #[test]
+    fn a_new_theme_never_takes_an_existing_name() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Theme::free_name(dir.path()), "My theme");
+        Theme::dark().save(dir.path(), "My theme").unwrap();
+        Theme::dark().save(dir.path(), "My theme 2").unwrap();
+        assert_eq!(Theme::free_name(dir.path()), "My theme 3");
     }
 
     #[test]

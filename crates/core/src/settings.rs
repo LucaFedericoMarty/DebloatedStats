@@ -15,6 +15,8 @@ pub struct Settings {
     pub refresh: f64,
     /// Name of the theme in use.
     pub theme: String,
+    /// Use the narrow window with bars in place of graphs.
+    pub compact: bool,
     /// Readings to show, in order. `None` until the user changes the selection.
     /// May name sensors that are not present right now.
     pub shown: Option<Vec<SensorId>>,
@@ -27,6 +29,7 @@ impl Default for Settings {
         Settings {
             refresh: 1.0,
             theme: "dark".into(),
+            compact: false,
             shown: None,
             user_limits: BTreeMap::new(),
         }
@@ -170,6 +173,7 @@ mod tests {
         let settings = Settings {
             refresh: 2.5,
             theme: "light".into(),
+            compact: true,
             shown: ids(&["coretemp.0/Package id 0", "cpu/usage"]),
             user_limits: BTreeMap::from([(Component::Gpu, 90.0)]),
         };

@@ -111,6 +111,10 @@ impl Sampler {
         self.shared.lock().history.iter().cloned().collect()
     }
 
+    pub fn latest(&self) -> Option<Arc<Sample>> {
+        self.shared.lock().history.back().cloned()
+    }
+
     /// Takes effect immediately.
     pub fn set_refresh(&self, refresh: Duration) {
         self.shared.lock().refresh = refresh;

@@ -20,7 +20,9 @@ fn reads_package_temperature_and_its_critical_value() {
     assert_eq!(info.component, Component::Cpu);
     assert_eq!(info.kind, Kind::Temperature);
     assert_eq!(info.critical, Some(100.0));
-    assert_eq!(info.device_name, "12th Gen Intel(R) Core(TM) i5-12400F");
+    assert_eq!(info.device_name, "12th Gen Intel Core i5-12400F");
+    assert_eq!(info.label, "Package temperature");
+    assert_eq!(run.info("coretemp.0/Core 0").label, "Core 0 temperature");
     assert!(info.primary);
     assert!(!run.info("coretemp.0/Core 0").primary);
     assert_eq!(run.sample().get(PACKAGE), &Reading::Value(33.0));
@@ -182,6 +184,7 @@ fn amd_cpu_has_no_critical_value_or_throttle_count() {
 
     let tctl = run.info("0000:00:18.3/Tctl");
     assert!(tctl.primary);
+    assert_eq!(tctl.label, "Package temperature");
     assert_eq!(tctl.critical, None);
     assert!(!run.info("0000:00:18.3/Tccd1").primary);
     let now = run.sample();
