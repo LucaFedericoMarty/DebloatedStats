@@ -3,6 +3,7 @@
 pub mod cpu;
 #[cfg(debug_assertions)]
 pub mod dummy;
+pub mod gpu;
 pub mod protocol;
 pub mod worker;
 

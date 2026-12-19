@@ -2,6 +2,7 @@ use debloatedstats::paths::Paths;
 use debloatedstats::ui::{FULL_SIZE, TestBench, Window};
 use ds_core::display::format_reading;
 use ds_core::reading::Reading;
+use ds_stress::worker::Device;
 use std::collections::HashMap;
 use std::process::ExitCode;
 use std::thread::sleep;
@@ -17,7 +18,7 @@ fn main() -> ExitCode {
         [] => open_window(),
         // Not for people: the app starts itself this way to run a stress test.
         ["--worker", workload, "--seconds", seconds] => {
-            ds_stress::worker::main(workload, "", seconds.parse().unwrap_or(0))
+            ds_stress::worker::main(workload, &Device::default(), seconds.parse().unwrap_or(0))
         }
         [
             "--worker",
@@ -26,7 +27,14 @@ fn main() -> ExitCode {
             device,
             "--seconds",
             seconds,
-        ] => ds_stress::worker::main(workload, device, seconds.parse().unwrap_or(0)),
+        ] => {
+            let free_memory = ds_platform::free_graphics_memory(device);
+            let device = Device {
+                id: device,
+                free_memory,
+            };
+            ds_stress::worker::main(workload, &device, seconds.parse().unwrap_or(0))
+        }
         #[cfg(debug_assertions)]
         ["--trial", workload, "--seconds", seconds, "--data", folder] => {
             debloatedstats::trial::run(workload, seconds.parse().unwrap_or(0), folder)

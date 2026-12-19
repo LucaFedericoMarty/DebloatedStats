@@ -1,6 +1,7 @@
 //! The worker process. It creates the load, so it trusts nobody: it only works
 //! while heartbeats keep arriving, and ends itself in every other case.
 
+use crate::gpu::GpuWorkload;
 use crate::protocol::{FromWorker, ToWorker};
 use ds_core::safety::PATIENCE;
 use std::io::{BufRead, Write};
@@ -22,20 +23,29 @@ pub trait Workload: Send {
     fn run(&mut self, stop: &AtomicBool, events: &Sender<FromWorker>);
 }
 
-fn find(name: &str, _device: &str) -> Option<Box<dyn Workload>> {
+/// The device to use, for workloads that have a choice.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Device<'a> {
+    /// For graphics cards, the PCI address.
+    pub id: &'a str,
+    /// Free memory in bytes, if known.
+    pub free_memory: Option<u64>,
+}
+
+fn find(name: &str, device: &Device) -> Option<Box<dyn Workload>> {
     #[cfg(debug_assertions)]
     if let Some(dummy) = crate::dummy::find(name) {
         return Some(dummy);
     }
     match name {
         "cpu" => Some(Box::new(crate::cpu::CpuWorkload::new())),
+        "gpu" => Some(Box::new(GpuWorkload::new(device.id, device.free_memory))),
         _ => None,
     }
 }
 
-/// Runs a workload by name for this many seconds, guided by stdin. `device` says
-/// which device to use, for workloads that have a choice.
-pub fn main(workload: &str, device: &str, seconds: u64) -> ExitCode {
+/// Runs a workload by name for this many seconds, guided by stdin.
+pub fn main(workload: &str, device: &Device, seconds: u64) -> ExitCode {
     let duration = Duration::from_secs(seconds);
     if duration.is_zero() || duration > LONGEST {
         eprintln!("a test lasts between 1 and {} seconds", LONGEST.as_secs());

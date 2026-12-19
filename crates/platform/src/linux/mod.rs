@@ -55,3 +55,15 @@ pub fn on_battery(root: &Path) -> bool {
                 && is("status", &["Discharging"])
         })
 }
+
+/// Free memory in bytes of the graphics card at a PCI address, if it says.
+pub fn free_graphics_memory(root: &Path, pci_address: &str) -> Option<u64> {
+    let mut gpus = gpu::Gpus::new(root.to_path_buf());
+    gpus.discover();
+    let readings = gpus.sample();
+    let bytes = |name: &str| {
+        let id = SensorId(format!("{pci_address}/{name}"));
+        readings.iter().find(|(i, _)| *i == id)?.1.value()
+    };
+    Some((bytes("vram total")? - bytes("vram used")?).max(0.0) as u64)
+}

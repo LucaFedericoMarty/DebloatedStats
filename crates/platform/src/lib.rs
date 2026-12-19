@@ -38,3 +38,9 @@ pub fn open(path: &std::path::Path) -> std::io::Result<()> {
     std::thread::spawn(move || opener.wait());
     Ok(())
 }
+
+/// Free memory in bytes of the graphics card at a PCI address, if it says.
+#[cfg(target_os = "linux")]
+pub fn free_graphics_memory(pci_address: &str) -> Option<u64> {
+    linux::free_graphics_memory(std::path::Path::new("/"), pci_address)
+}

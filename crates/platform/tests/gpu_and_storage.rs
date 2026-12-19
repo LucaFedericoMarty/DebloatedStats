@@ -231,3 +231,12 @@ fn model_files_of_drives_are_the_only_identity_read() {
     let run = pc.start();
     assert!(!format!("{:?}", run.sensors).contains("SECRET123"));
 }
+
+#[test]
+fn free_graphics_memory_is_what_is_left() {
+    use ds_platform::linux::free_graphics_memory;
+    let pc = Fixture::new(INTEL_AMD);
+    let free = free_graphics_memory(&pc.path(""), "0000:03:00.0");
+    assert_eq!(free, Some(8573157376 - 928333824));
+    assert_eq!(free_graphics_memory(&pc.path(""), "0000:99:00.0"), None);
+}

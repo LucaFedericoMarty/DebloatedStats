@@ -748,8 +748,11 @@ version = "0.1.0"
 dependencies = [
  "ds-core",
  "libc",
+ "naga",
+ "pollster",
  "serde",
  "serde_json",
+ "wgpu",
 ]
 
 [[package]]
