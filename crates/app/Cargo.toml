@@ -12,7 +12,7 @@ dirs = "7.0.0"
 ds-core = { path = "../core" }
 ds-platform = { path = "../platform" }
 ds-stress = { path = "../stress" }
-eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland", "x11", "default_fonts", "accesskit"] }
 egui = "0.38"
 fontdb = "0.24.0"
 jiff = "1.1.1"

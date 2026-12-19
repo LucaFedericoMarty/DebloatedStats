@@ -22,7 +22,7 @@ pub trait Workload: Send {
     fn run(&mut self, stop: &AtomicBool, events: &Sender<FromWorker>);
 }
 
-fn find(name: &str) -> Option<Box<dyn Workload>> {
+fn find(name: &str, _device: &str) -> Option<Box<dyn Workload>> {
     #[cfg(debug_assertions)]
     if let Some(dummy) = crate::dummy::find(name) {
         return Some(dummy);
@@ -31,14 +31,15 @@ fn find(name: &str) -> Option<Box<dyn Workload>> {
     None
 }
 
-/// Runs a workload by name for this many seconds, guided by stdin.
-pub fn main(workload: &str, seconds: u64) -> ExitCode {
+/// Runs a workload by name for this many seconds, guided by stdin. `device` says
+/// which device to use, for workloads that have a choice.
+pub fn main(workload: &str, device: &str, seconds: u64) -> ExitCode {
     let duration = Duration::from_secs(seconds);
     if duration.is_zero() || duration > LONGEST {
         eprintln!("a test lasts between 1 and {} seconds", LONGEST.as_secs());
         return ExitCode::from(2);
     }
-    let Some(workload) = find(workload) else {
+    let Some(workload) = find(workload, device) else {
         eprintln!("unknown workload {workload:?}");
         return ExitCode::from(2);
     };

@@ -24,3 +24,17 @@ pub fn system() -> String {
     let version = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     format!("Linux {}", version.trim()).trim_end().to_string()
 }
+
+/// Opens a file in the program the user prefers for it.
+#[cfg(target_os = "linux")]
+pub fn open(path: &std::path::Path) -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+    let mut opener = Command::new("xdg-open")
+        .arg(path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // Collect it when it ends, without waiting here.
+    std::thread::spawn(move || opener.wait());
+    Ok(())
+}

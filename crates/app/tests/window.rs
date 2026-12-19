@@ -1,7 +1,7 @@
 //! Clicks through the real window, with made-up sensors.
 
 use debloatedstats::paths::Paths;
-use debloatedstats::ui::Window;
+use debloatedstats::ui::{TestBench, Window};
 use ds_core::reading::{Component, Kind, Provider, Reading, SensorId, SensorInfo};
 use ds_core::settings::Settings;
 use ds_core::theme::Theme;
@@ -53,7 +53,7 @@ impl App {
         };
         std::fs::create_dir_all(&paths.config).unwrap();
         prepare(&paths);
-        let window = Window::new(Box::new(Fake), paths.clone(), || {});
+        let window = Window::new(Box::new(Fake), TestBench::real(), paths.clone(), || {});
         let deadline = Instant::now() + Duration::from_secs(5);
         while !window.ready() {
             assert!(Instant::now() < deadline, "no readings arrived");
@@ -236,7 +236,7 @@ fn screenshots() {
             ..Settings::default()
         };
         settings.save(&paths.settings()).unwrap();
-        let window = Window::new(ds_platform::provider(), paths, || {});
+        let window = Window::new(ds_platform::provider(), TestBench::real(), paths, || {});
         std::thread::sleep(Duration::from_secs(8));
         let mut window = Harness::builder()
             .with_size(size)

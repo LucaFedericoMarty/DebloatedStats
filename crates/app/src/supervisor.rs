@@ -429,9 +429,16 @@ fn info(request: &TestRequest, sensors: &[SensorInfo]) -> TestInfo {
 }
 
 /// The command that runs this same program as a worker.
-pub fn worker_command(workload: &str, duration: Duration) -> io::Result<Command> {
+pub fn worker_command(workload: &str, device: &str, duration: Duration) -> io::Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);
     let seconds = duration.as_secs().to_string();
-    command.args(["--worker", workload, "--seconds", &seconds]);
+    command.args([
+        "--worker",
+        workload,
+        "--device",
+        device,
+        "--seconds",
+        &seconds,
+    ]);
     Ok(command)
 }

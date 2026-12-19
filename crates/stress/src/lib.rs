@@ -4,3 +4,6 @@
 pub mod dummy;
 pub mod protocol;
 pub mod worker;
+
+/// Increases whenever a workload changes, as results are not comparable then.
+pub const TEST_VERSION: u32 = 1;

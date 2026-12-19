@@ -1,5 +1,5 @@
 use debloatedstats::paths::Paths;
-use debloatedstats::ui::{FULL_SIZE, Window};
+use debloatedstats::ui::{FULL_SIZE, TestBench, Window};
 use ds_core::display::format_reading;
 use ds_core::reading::Reading;
 use std::collections::HashMap;
@@ -17,8 +17,16 @@ fn main() -> ExitCode {
         [] => open_window(),
         // Not for people: the app starts itself this way to run a stress test.
         ["--worker", workload, "--seconds", seconds] => {
-            ds_stress::worker::main(workload, seconds.parse().unwrap_or(0))
+            ds_stress::worker::main(workload, "", seconds.parse().unwrap_or(0))
         }
+        [
+            "--worker",
+            workload,
+            "--device",
+            device,
+            "--seconds",
+            seconds,
+        ] => ds_stress::worker::main(workload, device, seconds.parse().unwrap_or(0)),
         #[cfg(debug_assertions)]
         ["--drill", folder] => debloatedstats::drill::run(folder),
         _ => {
@@ -45,9 +53,14 @@ fn open_window() -> ExitCode {
         options,
         Box::new(|cc| {
             let ctx = cc.egui_ctx.clone();
-            let window = Window::new(ds_platform::provider(), paths, move || {
-                ctx.request_repaint()
-            });
+            let window = Window::new(
+                ds_platform::provider(),
+                TestBench::real(),
+                paths,
+                move || {
+                    ctx.request_repaint();
+                },
+            );
             if window.size() != FULL_SIZE {
                 let size = egui::ViewportCommand::InnerSize(window.size());
                 cc.egui_ctx.send_viewport_cmd(size);

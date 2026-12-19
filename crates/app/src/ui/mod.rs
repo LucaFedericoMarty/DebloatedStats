@@ -3,17 +3,22 @@
 mod fonts;
 mod readings;
 mod settings;
+mod stress;
 mod style;
 pub mod view;
 
 use crate::paths::Paths;
+use crate::results::recover_interrupted;
 use crate::sampler::Sampler;
+use crate::supervisor::worker_command;
 use ds_core::reading::Provider;
 use ds_core::settings::{Notice, Settings};
 use ds_core::theme::Theme;
 use egui::{
     Button, CentralPanel, Frame, Margin, Panel, RichText, Stroke, Ui, Vec2, ViewportCommand, vec2,
 };
+use std::io;
+use std::process::Command;
 use std::time::Duration;
 
 pub const FULL_SIZE: Vec2 = vec2(960.0, 640.0);
@@ -22,10 +27,32 @@ pub const COMPACT_SIZE: Vec2 = vec2(380.0, 640.0);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Readings,
+    Stress,
     Settings,
 }
 
+/// What a stress test needs from this PC. Tests put harmless stand-ins here.
+#[derive(Clone, Copy)]
+pub struct TestBench {
+    pub provider: fn() -> Box<dyn Provider>,
+    /// Workload, device and duration.
+    pub worker: fn(&str, &str, Duration) -> io::Result<Command>,
+    pub on_battery: fn() -> bool,
+}
+
+impl TestBench {
+    pub fn real() -> TestBench {
+        TestBench {
+            provider: ds_platform::provider,
+            worker: worker_command,
+            on_battery: ds_platform::on_battery,
+        }
+    }
+}
+
 pub struct Window {
+    bench: TestBench,
+    stress: stress::Stress,
     sampler: Sampler,
     paths: Paths,
     settings: Settings,
@@ -50,6 +77,7 @@ impl Window {
     /// `repaint` is called when there is something new to draw.
     pub fn new(
         provider: Box<dyn Provider>,
+        bench: TestBench,
         paths: Paths,
         repaint: impl Fn() + Send + 'static,
     ) -> Window {
@@ -59,8 +87,17 @@ impl Window {
             // Later edits must not overwrite the file that could not be read.
             settings.theme = "dark".into();
         }
+        let cut_off = recover_interrupted(&paths.data).map(|result| {
+            Notice(format!(
+                "The last stress test was cut off. If the PC froze or restarted by itself, it \
+                 may be unstable under load. The report is in {}.",
+                result.folder.display()
+            ))
+        });
         let refresh = Duration::from_secs_f64(settings.refresh);
         Window {
+            bench,
+            stress: stress::Stress::default(),
             sampler: Sampler::spawn(provider, refresh, repaint),
             theme_names: Theme::names(&paths.themes()),
             paths,
@@ -68,7 +105,11 @@ impl Window {
             theme,
             new_theme_name: String::new(),
             font_families: None,
-            notices: settings_notice.into_iter().chain(theme_notice).collect(),
+            notices: settings_notice
+                .into_iter()
+                .chain(theme_notice)
+                .chain(cut_off)
+                .collect(),
             tab: Tab::Readings,
             groups: None,
             restyle: true,
@@ -81,6 +122,11 @@ impl Window {
     /// Whether a first set of readings has arrived.
     pub fn ready(&self) -> bool {
         self.sampler.latest().is_some()
+    }
+
+    /// Process id of the running stress test, if there is one.
+    pub fn worker_pid(&self) -> Option<u32> {
+        self.stress.worker_pid()
     }
 
     pub fn size(&self) -> Vec2 {
@@ -99,11 +145,18 @@ impl Window {
         let frame = Frame::new()
             .fill(ui.visuals().panel_fill)
             .inner_margin(margin);
+        // Above everything else, so that it can always be reached.
+        if self.stress.running() {
+            Panel::top("stop")
+                .frame(frame)
+                .show(ui, |ui| stress::stop_strip(ui, self));
+        }
         Panel::top("bar").frame(frame).show(ui, |ui| self.bar(ui));
         CentralPanel::default().frame(frame).show(ui, |ui| {
             self.show_notices(ui);
             match self.tab {
                 Tab::Readings => self.show_readings(ui),
+                Tab::Stress => stress::show(ui, self),
                 Tab::Settings => settings::show(ui, self),
             }
         });
@@ -113,11 +166,24 @@ impl Window {
         }
     }
 
+    /// Huge text must not push buttons out of a small window.
+    fn bar_text_size(&self, ui: &Ui) -> f32 {
+        self.theme
+            .text_size
+            .min(ui.available_width() / 18.0)
+            .max(8.0)
+    }
+
     fn bar(&mut self, ui: &mut Ui) {
+        let size = self.bar_text_size(ui);
         ui.horizontal_wrapped(|ui| {
-            for (tab, name) in [(Tab::Readings, "Readings"), (Tab::Settings, "Settings")] {
+            for (tab, name) in [
+                (Tab::Readings, "Readings"),
+                (Tab::Stress, "Stress test"),
+                (Tab::Settings, "Settings"),
+            ] {
                 let on = self.tab == tab;
-                let text = RichText::new(name);
+                let text = RichText::new(name).size(size);
                 let text = if on { text } else { text.weak() };
                 let button = ui.add(Button::new(text).frame(false).selected(on));
                 if on {
@@ -135,7 +201,7 @@ impl Window {
             } else {
                 "Compact"
             };
-            if ui.button(mode).clicked() {
+            if ui.button(RichText::new(mode).size(size)).clicked() {
                 self.settings.compact = !self.settings.compact;
                 self.settings_changed();
                 ui.send_viewport_cmd(ViewportCommand::InnerSize(self.size()));

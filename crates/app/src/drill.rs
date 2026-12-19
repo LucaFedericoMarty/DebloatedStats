@@ -72,7 +72,7 @@ pub fn run(data: &str) -> std::process::ExitCode {
         data: data.into(),
     };
     let provider = Box::new(FakeCpu::new(Behaviour::Safe));
-    let started = worker_command("dummy", duration)
+    let started = worker_command("dummy", "", duration)
         .map_err(|e| format!("{e}"))
         .and_then(|w| Supervisor::start(request, provider, w).map_err(|r| format!("{r:?}")));
     let supervisor = match started {
