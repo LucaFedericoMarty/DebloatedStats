@@ -1,13 +1,16 @@
 //! What a sensor is and what it can report.
 
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// Stable identity of one reading. Built from the device and sensor label, so
 /// it survives reboots that renumber system files.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct SensorId(pub String);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Component {
     Cpu,
     Gpu,
