@@ -6,4 +6,6 @@ pub mod paths;
 pub mod results;
 pub mod sampler;
 pub mod supervisor;
+#[cfg(debug_assertions)]
+pub mod trial;
 pub mod ui;

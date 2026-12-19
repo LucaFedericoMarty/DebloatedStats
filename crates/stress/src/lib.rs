@@ -1,5 +1,6 @@
 //! Stress workloads, and the worker process that runs them.
 
+pub mod cpu;
 #[cfg(debug_assertions)]
 pub mod dummy;
 pub mod protocol;

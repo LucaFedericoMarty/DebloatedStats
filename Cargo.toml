@@ -14,3 +14,7 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
+
+# The load must be real, and the known answers quick to check, in debug builds too.
+[profile.dev.package.ds-stress]
+opt-level = 3

@@ -28,6 +28,10 @@ fn main() -> ExitCode {
             seconds,
         ] => ds_stress::worker::main(workload, device, seconds.parse().unwrap_or(0)),
         #[cfg(debug_assertions)]
+        ["--trial", workload, "--seconds", seconds, "--data", folder] => {
+            debloatedstats::trial::run(workload, seconds.parse().unwrap_or(0), folder)
+        }
+        #[cfg(debug_assertions)]
         ["--drill", folder] => debloatedstats::drill::run(folder),
         _ => {
             eprintln!("usage: debloatedstats [--print]");

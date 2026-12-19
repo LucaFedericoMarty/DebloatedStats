@@ -27,8 +27,10 @@ fn find(name: &str, _device: &str) -> Option<Box<dyn Workload>> {
     if let Some(dummy) = crate::dummy::find(name) {
         return Some(dummy);
     }
-    let _ = name;
-    None
+    match name {
+        "cpu" => Some(Box::new(crate::cpu::CpuWorkload::new())),
+        _ => None,
+    }
 }
 
 /// Runs a workload by name for this many seconds, guided by stdin. `device` says
