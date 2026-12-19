@@ -1,5 +1,7 @@
 //! Unpacks a saved copy of a PC's sensor files into a temporary folder.
 
+#![allow(dead_code)] // Each test file uses a different part of this module.
+
 use ds_core::reading::{Provider, Reading, SensorId, SensorInfo};
 use ds_platform::linux::LinuxProvider;
 use std::fs;
@@ -52,17 +54,14 @@ impl Fixture {
         fs::write(at, content).unwrap();
     }
 
-    #[allow(dead_code)] // Each test file uses a different part of this module.
     pub fn remove(&self, path: &str) {
         fs::remove_file(self.path(path)).unwrap();
     }
 
-    #[allow(dead_code)]
     pub fn deny(&self, path: &str) {
         fs::set_permissions(self.path(path), fs::Permissions::from_mode(0o000)).unwrap();
     }
 
-    #[allow(dead_code)] // Each test file uses a different part of this module.
     pub fn allow(&self, path: &str) {
         fs::set_permissions(self.path(path), fs::Permissions::from_mode(0o644)).unwrap();
     }

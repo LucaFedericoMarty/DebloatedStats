@@ -2,6 +2,7 @@
 
 use ds_core::display::{format_reading, format_value};
 use ds_core::reading::{Component, Kind, Reading, Sample, SensorId, SensorInfo};
+use ds_core::safety::hardware_limit;
 use ds_core::settings::Settings;
 use std::sync::Arc;
 
@@ -103,9 +104,7 @@ fn row(sensor: &SensorInfo, sensors: &[SensorInfo], history: &[Arc<Sample>]) -> 
         measured: now.is_some(),
         fill: now.filter(|_| bounded).map(|value| share(value, 0.0)),
         hot: sensor.kind == Kind::Temperature
-            && now
-                .zip(sensor.critical)
-                .is_some_and(|(now, critical)| now >= critical - 5.0),
+            && now.is_some_and(|now| now >= hardware_limit(sensor.critical)),
     }
 }
 

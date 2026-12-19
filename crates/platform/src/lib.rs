@@ -11,3 +11,9 @@ pub mod linux;
 pub fn provider() -> Box<dyn Provider> {
     Box::new(linux::LinuxProvider::new("/".into()))
 }
+
+/// Whether this PC runs on battery right now.
+#[cfg(target_os = "linux")]
+pub fn on_battery() -> bool {
+    linux::on_battery(std::path::Path::new("/"))
+}

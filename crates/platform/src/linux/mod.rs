@@ -9,7 +9,7 @@ mod memory;
 mod storage;
 
 use ds_core::reading::{Provider, Reading, SensorId, SensorInfo};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Every Linux sensor this program knows about.
 pub struct LinuxProvider {
@@ -38,4 +38,20 @@ impl Provider for LinuxProvider {
     fn sample(&mut self) -> Vec<(SensorId, Reading)> {
         self.parts.iter_mut().flat_map(|p| p.sample()).collect()
     }
+}
+
+/// Whether the PC itself runs on battery. Batteries of mice, headsets and other
+/// accessories do not count.
+pub fn on_battery(root: &Path) -> bool {
+    files::entries(&root.join("sys/class/power_supply"))
+        .iter()
+        .any(|supply| {
+            let is = |file, wanted: &[&str]| {
+                files::read_text(&supply.join(file))
+                    .is_ok_and(|text| wanted.contains(&text.as_str()))
+            };
+            is("type", &["Battery", "UPS"])
+                && !is("scope", &["Device"])
+                && is("status", &["Discharging"])
+        })
 }

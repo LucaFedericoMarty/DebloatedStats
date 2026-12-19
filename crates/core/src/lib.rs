@@ -4,6 +4,7 @@
 pub mod display;
 pub mod files;
 pub mod reading;
+pub mod safety;
 pub mod settings;
 pub mod stats;
 pub mod theme;
