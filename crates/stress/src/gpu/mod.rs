@@ -8,7 +8,8 @@ mod pacing;
 
 use crate::protocol::FromWorker;
 use crate::worker::Workload;
-use pacing::{Card, SMALLEST, choose, memory_size, next_size};
+use pacing::{Card, Pacer, SMALLEST, choose, memory_size};
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -83,15 +84,37 @@ enum Problem {
 
 impl Workload for GpuWorkload {
     fn run(&mut self, stop: &AtomicBool, events: &Sender<FromWorker>) {
-        let result = Session::open(&self.pci_address, self.free_memory, stop)
-            .and_then(|mut card| card.work(stop, events));
-        if let Err(problem) = result {
-            let _ = events.send(match problem {
-                Problem::Failed(detail) => FromWorker::Failed { detail },
-                Problem::WrongResult(detail) => FromWorker::CalcError { detail },
-                Problem::DeviceLost => FromWorker::DeviceLost,
-            });
-        }
+        let lost = Arc::new(AtomicBool::new(false));
+        let outcome = guarded(&lost, || {
+            let mut session = Session::open(&self.pci_address, self.free_memory, lost.clone())?;
+            let result = session
+                .prepare(stop)
+                .and_then(|()| session.work(stop, events));
+            // Closing a card that hangs waits for it without a time limit, and
+            // would hold up the report below. The process ends right after this,
+            // and the system then frees everything.
+            std::mem::forget(session);
+            result
+        });
+        let _ = events.send(match outcome {
+            Ok(()) => FromWorker::Checked,
+            Err(Problem::Failed(detail)) => FromWorker::Failed { detail },
+            Err(Problem::WrongResult(detail)) => FromWorker::CalcError { detail },
+            Err(Problem::DeviceLost) => FromWorker::DeviceLost,
+        });
+    }
+}
+
+/// Runs the test, and turns a crash into something that can be reported.
+fn guarded(lost: &AtomicBool, test: impl FnOnce() -> Result<(), Problem>) -> Result<(), Problem> {
+    // Nothing the test touched is used after a crash, so it cannot be seen in a
+    // half-changed state.
+    let outcome = panic::catch_unwind(AssertUnwindSafe(test));
+    match outcome {
+        Ok(result) => result,
+        // wgpu crashes on purpose when the card disappears while it waits.
+        Err(_) if lost.load(Ordering::SeqCst) => Err(Problem::DeviceLost),
+        Err(_) => Err(Problem::Failed("the graphics test crashed".into())),
     }
 }
 
@@ -132,7 +155,7 @@ impl Session {
     fn open(
         pci_address: &str,
         free_memory: Option<u64>,
-        stop: &AtomicBool,
+        lost: Arc<AtomicBool>,
     ) -> Result<Session, Problem> {
         let backends = wgpu::Backends::VULKAN;
         let mut description = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -169,7 +192,6 @@ impl Session {
         let (device, queue) = pollster::block_on(adapter.request_device(&request))
             .map_err(|e| Problem::Failed(format!("the graphics card refused: {e}")))?;
 
-        let lost = Arc::new(AtomicBool::new(false));
         let was_lost = lost.clone();
         device.set_device_lost_callback(move |reason, _| {
             // Closing the device at the end is reported here too.
@@ -266,7 +288,7 @@ impl Session {
             }
         });
 
-        let mut card = Session {
+        Ok(Session {
             fill: pipeline("fill"),
             work: pipeline("work"),
             device,
@@ -276,9 +298,7 @@ impl Session {
             memory_length: (memory_bytes / 16) as u32,
             lost,
             mistakes,
-        };
-        card.prepare(stop)?;
-        Ok(card)
+        })
     }
 
     /// Fills the memory, and finds out what this card gets for fractions. Those
@@ -292,6 +312,11 @@ impl Session {
             self.send(0, true, groups, filled * per_group, false)?;
             self.receive(0)?;
             filled += groups;
+        }
+
+        // The memory is not filled, so anything checked now would look wrong.
+        if stop.load(Ordering::SeqCst) {
+            return Ok(());
         }
 
         let mut agreed: Option<Vec<u32>> = None;
@@ -318,6 +343,10 @@ impl Session {
     }
 
     fn work(&mut self, stop: &AtomicBool, events: &Sender<FromWorker>) -> Result<(), Problem> {
+        if stop.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let mut pacer = Pacer::default();
         let mut size = SMALLEST;
         let mut offset = 0u32;
         let mut send_next = |card: &mut Session, slot: usize, size: u32| {
@@ -335,7 +364,7 @@ impl Session {
             check(&tally, groups * GROUP)?;
             // Pieces run one after the other, so the time since the previous one
             // ended is the time this one took.
-            size = next_size(groups, last_done.elapsed());
+            size = pacer.next(groups, last_done.elapsed());
             last_done = Instant::now();
             if last_report.elapsed() >= Duration::from_millis(100) {
                 last_report = Instant::now();
@@ -525,6 +554,20 @@ mod tests {
     }
 
     #[test]
+    fn a_crash_after_losing_the_card_is_a_lost_card() {
+        let lost = AtomicBool::new(true);
+        let outcome = guarded(&lost, || panic!("wgpu does this when the card is gone"));
+        assert!(matches!(outcome, Err(Problem::DeviceLost)), "{outcome:?}");
+    }
+
+    #[test]
+    fn any_other_crash_is_a_failure_of_the_program() {
+        let outcome = guarded(&AtomicBool::new(false), || panic!("a bug"));
+        assert!(matches!(outcome, Err(Problem::Failed(_))), "{outcome:?}");
+        assert!(guarded(&AtomicBool::new(false), || Ok(())).is_ok());
+    }
+
+    #[test]
     fn a_missing_card_is_explained() {
         let (events, heard) = mpsc::channel();
         GpuWorkload::new("ffff:ff:ff.f", None).run(&AtomicBool::new(false), &events);
@@ -538,10 +581,17 @@ mod tests {
     #[ignore = "needs a graphics card"]
     fn one_tiny_piece_is_right_and_damage_is_found() {
         let address = std::env::var("DS_GPU").unwrap();
-        let mut card = match Session::open(&address, None, &AtomicBool::new(false)) {
+        let mut card = match Session::open(&address, None, Arc::default()) {
             Ok(card) => card,
             Err(problem) => panic!("could not open {address}: {problem:?}"),
         };
+        // Stopped before the memory is filled: nothing to complain about.
+        let stopped = AtomicBool::new(true);
+        let (events, _heard) = mpsc::channel();
+        assert!(card.prepare(&stopped).is_ok());
+        assert!(card.work(&stopped, &events).is_ok());
+
+        assert!(card.prepare(&AtomicBool::new(false)).is_ok());
         let piece = |card: &mut Session| {
             assert!(card.send(0, false, 8, 0, false).is_ok());
             let Ok(tally) = card.receive(0) else {

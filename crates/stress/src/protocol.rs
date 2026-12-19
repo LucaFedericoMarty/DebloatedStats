@@ -21,6 +21,11 @@ pub enum FromWorker {
     DeviceLost,
     /// The test could not be set up.
     Failed { detail: String },
+    /// The workload stopped when it was told to, and all it did was checked. Only
+    /// used inside the worker.
+    Checked,
+    /// The workload did not answer when it was told to stop.
+    Unresponsive,
     /// No heartbeat arrived in time, so the worker stopped by itself.
     HeartbeatLost,
     /// Stopped on request or because the time was up.

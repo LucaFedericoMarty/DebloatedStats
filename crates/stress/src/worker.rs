@@ -15,11 +15,12 @@ use std::time::{Duration, Instant};
 /// No test is ever longer than this, whatever is asked for.
 pub const LONGEST: Duration = Duration::from_secs(60 * 60);
 /// How long the workload gets to finish its current block and tidy up.
-const GRACE: Duration = Duration::from_millis(200);
+const GRACE: Duration = Duration::from_millis(400);
 
 /// Something that creates load.
 pub trait Workload: Send {
-    /// Works until `stop` is set, reporting progress and errors.
+    /// Works until `stop` is set, reporting progress and errors. Must end with
+    /// [`FromWorker::Checked`] if all results were checked and right.
     fn run(&mut self, stop: &AtomicBool, events: &Sender<FromWorker>);
 }
 
@@ -78,6 +79,7 @@ fn control(workload: Box<dyn Workload>, duration: Duration) -> ! {
     let stop = Arc::new(AtomicBool::new(false));
     let mut waiting = Some(workload);
     let mut running = false;
+    let mut started = false;
     let mut patience_ends = Instant::now() + PATIENCE;
     let mut time_is_up = None;
 
@@ -98,6 +100,7 @@ fn control(workload: Box<dyn Workload>, duration: Duration) -> ! {
                     time_is_up = Some(Instant::now() + duration);
                     work(workload, stop.clone(), events.clone());
                     running = true;
+                    started = true;
                 }
             }
             Ok(Event::Heard(ToWorker::Stop)) => break Some(FromWorker::Done),
@@ -116,18 +119,28 @@ fn control(workload: Box<dyn Workload>, duration: Duration) -> ! {
 
     stop.store(true, Ordering::SeqCst);
     let grace_ends = Instant::now() + GRACE;
-    while running {
+    let mut checked = false;
+    while running && !checked {
         let left = grace_ends.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
         match inbox.recv_timeout(left) {
-            Ok(Event::WorkloadEnded) | Err(_) => running = false,
-            Ok(_) if left.is_zero() => running = false,
-            // An error found while stopping still counts.
+            Ok(Event::Reported(FromWorker::Checked)) => checked = true,
+            // A problem found while stopping still counts.
             Ok(Event::Reported(message)) => {
                 let _ = say.send(message);
             }
+            Ok(Event::WorkloadEnded) => running = false,
             Ok(_) => {}
+            Err(_) => break,
         }
     }
+    // "Done" promises that everything was checked, so never say it on a guess.
+    let last_words = match last_words {
+        Some(FromWorker::Done) if !checked && started => Some(FromWorker::Unresponsive),
+        other => other,
+    };
 
     let code = match last_words {
         Some(FromWorker::Done) => 0,

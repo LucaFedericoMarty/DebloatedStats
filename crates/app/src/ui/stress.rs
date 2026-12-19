@@ -34,6 +34,8 @@ pub struct Stress {
 struct Test {
     supervisor: Supervisor,
     part: Component,
+    /// The device under test, as in [`SensorInfo::device`].
+    device: String,
     /// The main temperature's limit.
     limit: f64,
     duration: Duration,
@@ -280,6 +282,7 @@ fn start(window: &mut Window, main: &SensorInfo, limit: f64) {
             window.stress.test = Some(Test {
                 supervisor,
                 part: main.component,
+                device: main.device.clone(),
                 limit,
                 duration,
                 stopping: false,
@@ -310,7 +313,7 @@ fn progress(ui: &mut Ui, window: &Window, status: &Status) {
     let main = |kind| {
         sensors
             .iter()
-            .find(|s| s.component == test.part && s.kind == kind && s.primary)
+            .find(|s| s.device == test.device && s.kind == kind && s.primary)
     };
     let columns = ((ui.available_width() / (em * 11.5)) as usize).clamp(1, 4);
     let mut figures = Vec::new();

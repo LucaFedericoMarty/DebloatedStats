@@ -6,6 +6,7 @@
 use debloatedstats::drill::{Behaviour, FakeCpu};
 use debloatedstats::paths::Paths;
 use debloatedstats::ui::{TestBench, Window};
+use ds_core::reading::{Component, Kind, Provider, Reading, SensorId, SensorInfo};
 use ds_core::settings::Settings;
 use ds_core::theme::Theme;
 use egui_kittest::Harness;
@@ -212,6 +213,46 @@ fn a_test_cut_off_last_time_is_explained_at_the_start() {
     };
     let second = App::open_with(bench(), copy, [960.0, 640.0]);
     assert!(second.sees("was cut off"));
+}
+
+/// Two graphics cards. The second is warmer.
+struct TwoCards(FakeCpu);
+
+impl Provider for TwoCards {
+    fn discover(&mut self) -> Vec<SensorInfo> {
+        ["cool", "warm"]
+            .map(|card| {
+                SensorInfo::new(Component::Gpu, card, card, format!("{card}/temp"))
+                    .measures(Kind::Temperature, "Junction temperature")
+                    .primary(true)
+                    .critical(Some(110.0))
+            })
+            .into()
+    }
+
+    fn sample(&mut self) -> Vec<(SensorId, Reading)> {
+        // Keeps moving, as a real temperature does.
+        let moving = self.0.sample()[0].1.value().unwrap() % 1.0 * 0.4;
+        vec![
+            (SensorId("cool/temp".into()), Reading::Value(41.0 + moving)),
+            (SensorId("warm/temp".into()), Reading::Value(77.0 + moving)),
+        ]
+    }
+}
+
+#[test]
+fn the_screen_shows_the_card_being_tested() {
+    let provider = || Box::new(TwoCards(FakeCpu::new(Behaviour::Safe))) as Box<dyn Provider>;
+    let mut app = App::open(TestBench {
+        provider,
+        ..bench()
+    });
+    app.click("Stress test");
+    app.click("Graphics: warm");
+    app.click("Continue");
+    app.click("Start test");
+    app.wait_for("a temperature", |app| app.sees("77."));
+    assert!(!app.sees("41."));
 }
 
 /// A worker for tests whose minutes last a second.

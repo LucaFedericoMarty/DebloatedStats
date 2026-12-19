@@ -472,6 +472,50 @@ fn an_error_found_while_stopping_still_fails() {
 }
 
 #[test]
+fn work_that_hangs_until_the_end_never_passes() {
+    let test = start(Behaviour::Safe, worker("dummy-hang", 2), 2.0);
+    test.ended(seconds(5.0));
+    let result = test.supervisor.status().result.unwrap();
+    assert_eq!(
+        result.verdict.level,
+        Level::Inconclusive,
+        "{:?}",
+        result.verdict
+    );
+    assert!(result.candidate.is_none());
+}
+
+#[test]
+fn a_worker_that_did_nothing_never_passes() {
+    let mut lazy = Command::new("sh");
+    lazy.args(["-c", "echo '\"Ready\"'; sleep 2; echo '\"Done\"'"]);
+    let test = start(Behaviour::Safe, lazy, 2.0);
+    test.ended(seconds(5.0));
+    let verdict = test.supervisor.status().result.unwrap().verdict;
+    assert_eq!(verdict.level, Level::Inconclusive, "{verdict:?}");
+}
+
+#[test]
+fn a_lost_graphics_card_fails() {
+    let test = start(Behaviour::Safe, worker("dummy-lost", 60), 60.0);
+    assert_eq!(test.ended(seconds(2.0)), StopReason::DeviceLost);
+    assert_eq!(
+        test.supervisor.status().result.unwrap().verdict.level,
+        Level::Fail
+    );
+}
+
+#[test]
+fn a_graphics_card_lost_while_stopping_still_fails() {
+    let test = start(Behaviour::Safe, worker("dummy-late-lost", 60), 60.0);
+    test.working();
+    test.supervisor.stop();
+    assert_eq!(test.ended(seconds(2.0)), StopReason::UserStopped);
+    let verdict = test.supervisor.status().result.unwrap().verdict;
+    assert_eq!(verdict.level, Level::Fail, "{verdict:?}");
+}
+
+#[test]
 fn nothing_starts_if_results_cannot_be_saved() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("data"), "a file, not a folder").unwrap();

@@ -25,6 +25,30 @@ pub fn next_size(current: u32, took: Duration) -> u32 {
     (next.round() as u32).clamp(1, LARGEST)
 }
 
+/// Chooses the size of each piece from the times of the latest ones.
+///
+/// A single time can be far too short: if our thread wakes up late, several
+/// pieces are already done, and all but the first seem to have taken no time. So
+/// the slowest of the latest pieces decides.
+#[derive(Default)]
+pub struct Pacer {
+    /// Seconds per workgroup of the latest pieces.
+    latest: [f64; 4],
+    turn: usize,
+}
+
+impl Pacer {
+    pub fn next(&mut self, current: u32, took: Duration) -> u32 {
+        self.latest[self.turn] = took.as_secs_f64() / f64::from(current.max(1));
+        self.turn = (self.turn + 1) % self.latest.len();
+        let slowest = self.latest.into_iter().fold(0.0, f64::max);
+        next_size(
+            current,
+            Duration::from_secs_f64(slowest * f64::from(current)),
+        )
+    }
+}
+
 /// How many bytes to fill, given the free graphics memory. A power of two.
 pub fn memory_size(free: Option<u64>) -> u64 {
     const LEAST: u64 = 64 << 10;
@@ -69,10 +93,11 @@ mod tests {
     /// Sizes and times on a card that needs this long per workgroup.
     fn run(per_group: Duration, pieces: usize) -> Vec<(u32, Duration)> {
         let mut size = SMALLEST;
+        let mut pacer = Pacer::default();
         (0..pieces)
             .map(|_| {
                 let piece = (size, per_group * size);
-                size = next_size(piece.0, piece.1);
+                size = pacer.next(piece.0, piece.1);
                 piece
             })
             .collect()
@@ -98,6 +123,29 @@ mod tests {
                     took < MS(100),
                     "{nanoseconds} ns: {size} groups took {took:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn waking_up_late_never_makes_pieces_long() {
+        // Plays through what gpu/mod.rs does: two pieces wait at a time, and the
+        // thread that reads their results sometimes wakes up late. Then both are
+        // done, and the second seems to have taken no time at all.
+        for late in [5, 30, 60, 150, 400].map(MS) {
+            let per_group = Duration::from_nanos(2_000);
+            let mut pacer = Pacer::default();
+            let mut sizes = [SMALLEST; 2];
+            let mut done = [per_group * SMALLEST, per_group * SMALLEST * 2];
+            let (mut now, mut last_done) = (Duration::ZERO, Duration::ZERO);
+            for i in 0..400 {
+                let slot = i % 2;
+                now = now.max(done[slot]) + if slot == 0 { late } else { Duration::ZERO };
+                sizes[slot] = pacer.next(sizes[slot], now - last_done);
+                last_done = now;
+                let real = per_group * sizes[slot];
+                assert!(real < MS(100), "late by {late:?}: piece {i} takes {real:?}");
+                done[slot] = now.max(done[1 - slot]) + real;
             }
         }
     }

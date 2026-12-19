@@ -17,6 +17,10 @@ enum Dummy {
     /// Reports a wrong result while being stopped.
     WrongAtTheEnd,
     Crashes,
+    /// Reports that the graphics card is gone.
+    Lost,
+    /// Reports that the graphics card is gone while being stopped.
+    LostAtTheEnd,
 }
 
 pub fn find(name: &str) -> Option<Box<dyn Workload>> {
@@ -25,6 +29,8 @@ pub fn find(name: &str) -> Option<Box<dyn Workload>> {
         "dummy-hang" => Dummy::Hangs,
         "dummy-wrong" => Dummy::Wrong,
         "dummy-late-wrong" => Dummy::WrongAtTheEnd,
+        "dummy-lost" => Dummy::Lost,
+        "dummy-late-lost" => Dummy::LostAtTheEnd,
         "dummy-crash" => Dummy::Crashes,
         _ => return None,
     }))
@@ -36,11 +42,21 @@ impl Workload for Dummy {
             sleep(Duration::from_millis(50));
             let _ = events.send(FromWorker::Progress { blocks });
             match self {
-                Dummy::Good if stop.load(Ordering::SeqCst) => return,
+                Dummy::Good if stop.load(Ordering::SeqCst) => {
+                    let _ = events.send(FromWorker::Checked);
+                    return;
+                }
                 Dummy::WrongAtTheEnd if stop.load(Ordering::SeqCst) => {
                     let detail = "made-up late error".into();
                     let _ = events.send(FromWorker::CalcError { detail });
                     return;
+                }
+                Dummy::LostAtTheEnd if stop.load(Ordering::SeqCst) => {
+                    let _ = events.send(FromWorker::DeviceLost);
+                    return;
+                }
+                Dummy::Lost if blocks == 5 => {
+                    let _ = events.send(FromWorker::DeviceLost);
                 }
                 Dummy::Hangs => loop {
                     sleep(Duration::from_secs(60));

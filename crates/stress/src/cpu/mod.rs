@@ -146,9 +146,10 @@ impl Workload for CpuWorkload {
     fn run(&mut self, stop: &AtomicBool, events: &Sender<FromWorker>) {
         let kernel = self.kernel;
         let blocks = AtomicU64::new(0);
+        let wrong = AtomicBool::new(false);
         thread::scope(|scope| {
             for cpu in threads::cpus() {
-                let blocks = &blocks;
+                let (blocks, wrong) = (&blocks, &wrong);
                 scope.spawn(move || {
                     threads::lower_priority();
                     threads::stay_on(cpu);
@@ -157,6 +158,7 @@ impl Workload for CpuWorkload {
                             return;
                         }
                         if !kernel.check_block(input) {
+                            wrong.store(true, Ordering::SeqCst);
                             let detail = format!(
                                 "a wrong result on logical CPU {cpu}, using {}",
                                 kernel.name
@@ -174,6 +176,10 @@ impl Workload for CpuWorkload {
                 let _ = events.send(FromWorker::Progress { blocks });
             }
         });
+        // Reached only when every thread has ended.
+        if !wrong.load(Ordering::SeqCst) {
+            let _ = events.send(FromWorker::Checked);
+        }
     }
 }
 

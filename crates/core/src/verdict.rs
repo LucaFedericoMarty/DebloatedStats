@@ -36,11 +36,22 @@ pub fn judge(run: &RunRecord, baseline: Option<&Baseline>) -> Verdict {
     if run.calculation_errors > 0 && run.reason != StopReason::CalculationError {
         findings.push((Level::Fail, format!("The {part} gave a wrong result.")));
     }
-    if let Some(mut finding) = ending(&run.reason, part) {
-        if let Some(detail) = &run.detail {
-            finding.1 = format!("{} Details: {detail}", finding.1);
+    if run.device_lost && run.reason != StopReason::DeviceLost {
+        let text = format!("The driver lost contact with the {part}.");
+        findings.push((Level::Fail, text));
+    }
+    match (ending(&run.reason, part), &run.detail) {
+        (Some((level, text)), Some(detail)) => {
+            findings.push((level, format!("{text} Details: {detail}")));
         }
-        findings.push(finding);
+        (Some(finding), None) => findings.push(finding),
+        // Something went wrong after the test itself had finished.
+        (None, Some(detail)) => findings.push((Level::Inconclusive, detail.clone())),
+        (None, None) if run.blocks == 0 => {
+            let text = "No work was done, so this run says nothing about the hardware.";
+            findings.push((Level::Inconclusive, text.into()));
+        }
+        (None, None) => {}
     }
     if let Some(events) = run.throttle_events().filter(|events| *events > 0.0) {
         let times = if events == 1.0 { "time" } else { "times" };
@@ -241,6 +252,32 @@ mod tests {
         assert_eq!(
             (verdict.level, verdict.reasons.len()),
             (Level::Inconclusive, 2)
+        );
+    }
+
+    #[test]
+    fn a_finished_run_without_any_work_is_inconclusive() {
+        let run = RunRecord {
+            blocks: 0,
+            ..examples::run(&[40.0, 41.0])
+        };
+        assert_eq!(judge(&run, None).level, Level::Inconclusive);
+    }
+
+    #[test]
+    fn a_problem_noted_after_the_end_is_never_hidden() {
+        let detail = Some("The test process could not be ended.".into());
+        let verdict = judge(
+            &RunRecord {
+                detail,
+                ..examples::run(&[40.0, 70.0])
+            },
+            None,
+        );
+        assert_eq!(verdict.level, Level::Inconclusive);
+        assert!(
+            verdict.reasons[0].contains("could not be ended"),
+            "{verdict:?}"
         );
     }
 

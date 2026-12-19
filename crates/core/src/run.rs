@@ -38,6 +38,8 @@ pub struct RunRecord {
     /// Blocks of work finished and checked.
     pub blocks: u64,
     pub calculation_errors: u32,
+    /// The graphics driver gave up at some point, even if only while stopping.
+    pub device_lost: bool,
     pub reason: StopReason,
     pub detail: Option<String>,
 }
@@ -124,6 +126,7 @@ pub mod examples {
             elapsed: Duration::from_secs(600),
             blocks: 1234,
             calculation_errors: 0,
+            device_lost: false,
             reason: StopReason::Finished,
             detail: None,
         }

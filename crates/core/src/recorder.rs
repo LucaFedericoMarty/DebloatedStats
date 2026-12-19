@@ -45,7 +45,7 @@ impl Recorder {
         let mut table = BufWriter::new(File::create_new(folder.join(SAMPLES))?);
         write!(table, "seconds")?;
         for sensor in sensors {
-            write!(table, ",{}", column_name(sensor))?;
+            write!(table, ",{}", column_name(sensor, sensors))?;
         }
         writeln!(table)?;
         table.flush()?;
@@ -92,8 +92,16 @@ impl Recorder {
     }
 }
 
-fn column_name(sensor: &SensorInfo) -> String {
-    let mut name = format!("{} {}", component_name(sensor.component), sensor.label);
+fn column_name(sensor: &SensorInfo, all: &[SensorInfo]) -> String {
+    let component = component_name(sensor.component);
+    // With two drives or cards, the component alone does not say which.
+    let alone = all
+        .iter()
+        .all(|s| s.component != sensor.component || s.device == sensor.device);
+    let mut name = match alone {
+        true => format!("{component} {}", sensor.label),
+        false => format!("{component} {} {}", sensor.device_name, sensor.label),
+    };
     if !sensor.kind.unit().is_empty() {
         name = format!("{name} ({})", sensor.kind.unit());
     }
@@ -153,6 +161,7 @@ fn rebuild(folder: &Path, marker: Marker) -> RunRecord {
         samples,
         blocks: 0,
         calculation_errors: 0,
+        device_lost: false,
         reason: StopReason::Interrupted,
         detail: None,
     }
@@ -182,6 +191,7 @@ fn sample(line: &str, sensors: &[SensorInfo]) -> Option<Arc<Sample>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reading::{Component, Kind};
     use crate::run::examples;
 
     fn record(folder: &Path, temperatures: &[f64]) -> RunRecord {
@@ -207,6 +217,22 @@ mod tests {
              0.000,33.5,3990.5,7,,4\n\
              1.000,78,3990.5,7,,4\n"
         );
+    }
+
+    #[test]
+    fn devices_of_the_same_kind_have_their_own_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = examples::run(&[]);
+        let drive = |device: &str, name: &str| {
+            SensorInfo::new(Component::Storage, device, name, device.into())
+                .measures(Kind::Temperature, "Temperature")
+        };
+        let sensors = [drive("a", "Kingston"), drive("b", "Samsung")];
+        Recorder::create(&dir.path().join("run"), &run.info, &sensors, &[]).unwrap();
+        let csv = fs::read_to_string(dir.path().join("run/samples.csv")).unwrap();
+        let expected =
+            "seconds,Storage Kingston Temperature (°C),Storage Samsung Temperature (°C)\n";
+        assert_eq!(csv, expected);
     }
 
     #[test]

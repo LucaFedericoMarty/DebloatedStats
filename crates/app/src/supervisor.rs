@@ -51,6 +51,7 @@ pub struct Status {
     /// Details of an error, if there was one.
     pub detail: Option<String>,
     pub calculation_errors: u32,
+    pub device_lost: bool,
     /// Set once the worker is gone and the results are saved.
     pub ended: Option<StopReason>,
     /// Set together with `ended`.
@@ -209,6 +210,7 @@ impl Supervision {
             elapsed: status.elapsed,
             blocks: status.blocks,
             calculation_errors: status.calculation_errors,
+            device_lost: status.device_lost,
             reason: reason.clone(),
             detail: status.detail,
         };
@@ -229,7 +231,10 @@ impl Supervision {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.inbox.recv_timeout(left) {
                 Ok(Event::Worker(
-                    message @ (FromWorker::CalcError { .. } | FromWorker::Progress { .. }),
+                    message @ (FromWorker::CalcError { .. }
+                    | FromWorker::DeviceLost
+                    | FromWorker::Unresponsive
+                    | FromWorker::Progress { .. }),
                 )) => {
                     self.hear(message);
                 }
@@ -308,7 +313,15 @@ impl Supervision {
                 self.detail(&detail);
                 StopReason::CalculationError
             }
-            FromWorker::DeviceLost => StopReason::DeviceLost,
+            FromWorker::DeviceLost => {
+                lock_status(&self.status).device_lost = true;
+                StopReason::DeviceLost
+            }
+            FromWorker::Unresponsive => {
+                self.detail("The work did not stop when it should have, so it may have hung.");
+                StopReason::WorkerCrashed
+            }
+            FromWorker::Checked => return None,
             FromWorker::Failed { detail } => {
                 self.detail(&detail);
                 StopReason::WorkerCrashed
