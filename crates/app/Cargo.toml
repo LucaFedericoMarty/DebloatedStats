@@ -1,0 +1,15 @@
+[package]
+name = "debloatedstats"
+description = "Light hardware monitor with stress tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ds-core = { path = "../core" }
+ds-platform = { path = "../platform" }
+
+[lints]
+workspace = true

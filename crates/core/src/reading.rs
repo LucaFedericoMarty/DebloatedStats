@@ -53,10 +53,46 @@ pub struct SensorInfo {
     pub component: Component,
     /// The device the sensor belongs to. For GPUs this is the PCI address.
     pub device: String,
+    /// Readable name of that device, such as its model.
+    pub device_name: String,
     pub label: String,
     pub kind: Kind,
+    /// Whether this is the main sensor of its kind for the device, such as the
+    /// package temperature or total usage of a CPU.
+    pub primary: bool,
     /// Critical value reported by the hardware itself, if any.
     pub critical: Option<f64>,
+}
+
+impl SensorInfo {
+    pub fn new(component: Component, device: &str, device_name: &str, id: String) -> Self {
+        SensorInfo {
+            id: SensorId(id),
+            component,
+            device: device.into(),
+            device_name: device_name.into(),
+            label: String::new(),
+            kind: Kind::Usage,
+            primary: false,
+            critical: None,
+        }
+    }
+
+    pub fn measures(mut self, kind: Kind, label: impl Into<String>) -> Self {
+        self.kind = kind;
+        self.label = label.into();
+        self
+    }
+
+    pub fn primary(mut self, primary: bool) -> Self {
+        self.primary = primary;
+        self
+    }
+
+    pub fn critical(mut self, critical: Option<f64>) -> Self {
+        self.critical = critical;
+        self
+    }
 }
 
 /// The outcome of reading one sensor. Missing data is never a zero.
