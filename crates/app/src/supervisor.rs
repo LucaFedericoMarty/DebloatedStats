@@ -4,7 +4,8 @@
 //! The supervising thread never reads a sensor or writes to a pipe itself, so
 //! nothing that hangs can stop it from ending the test.
 
-use crate::results::{Saver, TestResult, lock};
+use crate::results::{Saver, TestResult, baselines, lock};
+use ds_core::baseline::Baseline;
 use ds_core::reading::{Component, Provider, Reading, Sample, SensorId, SensorInfo};
 use ds_core::run::{RunRecord, TestInfo};
 use ds_core::safety::{Action, PATIENCE, PreflightInput, Refusal, StopReason, Watchdog, preflight};
@@ -127,6 +128,7 @@ impl Supervisor {
             child,
             status: status.clone(),
             saver,
+            baselines: baselines(&request.data),
             info,
             sensors: sensors.clone(),
             limits,
@@ -181,6 +183,8 @@ struct Supervision {
     child: Child,
     status: Arc<Mutex<Status>>,
     saver: Saver,
+    /// Folder of the saved baselines.
+    baselines: PathBuf,
     info: TestInfo,
     sensors: Vec<SensorInfo>,
     limits: Vec<(SensorId, f64)>,
@@ -208,7 +212,8 @@ impl Supervision {
             reason: reason.clone(),
             detail: status.detail,
         };
-        let result = self.saver.finish(&record, None);
+        let baseline = Baseline::load(&self.baselines, &record.info);
+        let result = self.saver.finish(&record, baseline.as_ref());
         // Free the way for the next test before saying that this one is over.
         drop(lock);
         let mut status = lock_status(&self.status);

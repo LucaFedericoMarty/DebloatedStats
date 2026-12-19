@@ -38,6 +38,8 @@ pub struct TestBench {
     /// Workload, device and duration.
     pub worker: fn(&str, &str, Duration) -> io::Result<Command>,
     pub on_battery: fn() -> bool,
+    /// How long a minute lasts. Tests cannot wait for real ones.
+    pub minute: Duration,
 }
 
 impl TestBench {
@@ -46,6 +48,7 @@ impl TestBench {
             provider: ds_platform::provider,
             worker: worker_command,
             on_battery: ds_platform::on_battery,
+            minute: Duration::from_secs(60),
         }
     }
 }

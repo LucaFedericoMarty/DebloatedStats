@@ -25,6 +25,7 @@ fn bench() -> TestBench {
         provider: || Box::new(FakeCpu::new(Behaviour::Safe)),
         worker: dummy_worker,
         on_battery: || false,
+        minute: Duration::from_secs(60),
     }
 }
 
@@ -211,6 +212,52 @@ fn a_test_cut_off_last_time_is_explained_at_the_start() {
     };
     let second = App::open_with(bench(), copy, [960.0, 640.0]);
     assert!(second.sees("was cut off"));
+}
+
+/// A worker for tests whose minutes last a second.
+fn quick_worker(_: &str, _: &str, duration: Duration) -> std::io::Result<Command> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_debloatedstats"));
+    let seconds = duration.as_secs().to_string();
+    command.args(["--worker", "dummy", "--seconds", &seconds]);
+    Ok(command)
+}
+
+#[test]
+fn a_pass_can_be_saved_and_later_runs_are_compared_with_it() {
+    let bench = TestBench {
+        worker: quick_worker,
+        minute: Duration::from_secs(1),
+        ..bench()
+    };
+    let mut app = App::open(bench);
+    let run = |app: &mut App| {
+        app.click("Stress test");
+        app.click("2 minutes");
+        app.click("Continue");
+        app.click("Start test");
+        app.wait_for("the verdict", |app| app.sees("Open report"));
+        assert!(app.sees("Pass"));
+    };
+    run(&mut app);
+    assert!(!app.sees("your baseline from"));
+    app.click("Save as baseline");
+    assert!(app.sees("Saved as your baseline"));
+    app.click("New test");
+    run(&mut app);
+    assert!(app.sees("your baseline from"));
+}
+
+#[test]
+fn a_stopped_test_cannot_become_a_baseline() {
+    let mut app = App::open(bench());
+    app.start();
+    app.click("Stop now");
+    app.wait_for("the verdict", |app| {
+        app.sees("Open report") || !app.sees("Stop now")
+    });
+    app.click("Stress test");
+    assert!(app.sees("Inconclusive"));
+    assert!(!app.sees("Save as baseline"));
 }
 
 /// Draws each step with this PC's sensors and a load that only sleeps. Run it

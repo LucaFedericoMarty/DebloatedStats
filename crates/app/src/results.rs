@@ -1,6 +1,6 @@
 //! Saves what happens during a test, and its report afterwards.
 
-use ds_core::baseline::Baseline;
+use ds_core::baseline::{Baseline, compare};
 use ds_core::reading::{Sample, SensorId, SensorInfo};
 use ds_core::recorder::{Recorder, clear_marker, recover};
 use ds_core::report::write_report;
@@ -25,6 +25,15 @@ pub struct TestResult {
     pub folder: PathBuf,
     /// Why some of it could not be saved, if so.
     pub save_error: Option<String>,
+    /// How it compares with the saved baseline, if it can be compared.
+    pub comparison: Option<String>,
+    /// This run as a baseline, if it passed.
+    pub candidate: Option<Baseline>,
+}
+
+/// Folder of the saved baselines.
+pub fn baselines(data: &Path) -> PathBuf {
+    data.join("baselines")
 }
 
 fn reports(data: &Path) -> PathBuf {
@@ -119,10 +128,14 @@ fn conclude(
     samples: io::Result<()>,
 ) -> TestResult {
     let verdict = judge(run, baseline);
-    let saved = samples.and(write_report(run, &verdict, &folder));
+    let saved = samples.and(write_report(run, &verdict, baseline, &folder));
     // The test is over even if its report could not be written.
     let saved = saved.and(clear_marker(&folder));
     TestResult {
+        comparison: baseline
+            .and_then(|b| compare(run, b).ok())
+            .map(|c| c.describe()),
+        candidate: Baseline::from_run(run, &verdict).ok(),
         verdict,
         folder,
         save_error: saved.err().map(|e| e.to_string()),

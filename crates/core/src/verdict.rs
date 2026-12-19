@@ -1,6 +1,6 @@
 //! Turns a finished test into a verdict with reasons.
 
-use crate::baseline::Baseline;
+use crate::baseline::{Baseline, compare};
 use crate::reading::Component;
 use crate::run::RunRecord;
 use crate::safety::StopReason;
@@ -24,7 +24,7 @@ pub struct Verdict {
 
 /// Judges a finished run. The most serious finding decides the level, and every
 /// finding is told.
-pub fn judge(run: &RunRecord, _baseline: Option<&Baseline>) -> Verdict {
+pub fn judge(run: &RunRecord, baseline: Option<&Baseline>) -> Verdict {
     let part = match run.info.part {
         Component::Cpu => "CPU",
         Component::Gpu => "graphics card",
@@ -49,6 +49,11 @@ pub fn judge(run: &RunRecord, _baseline: Option<&Baseline>) -> Verdict {
              Better cooling or cleaning out dust may help."
         );
         findings.push((Level::Warning, text));
+    }
+
+    let comparison = baseline.and_then(|baseline| compare(run, baseline).ok());
+    if let Some(comparison) = comparison.filter(|c| c.clearly_hotter() || c.clearly_slower()) {
+        findings.push((Level::Warning, comparison.describe()));
     }
 
     findings.sort_by_key(|(level, _)| *level);

@@ -1,8 +1,8 @@
 //! The stress test screen: choose, confirm, watch, and read the verdict.
 
-use super::Window;
 use super::style::Palette;
-use crate::results::TestResult;
+use super::{TestBench, Window};
+use crate::results::{TestResult, baselines};
 use crate::supervisor::{Status, Supervisor, TestRequest};
 use ds_core::display::{component_name, format_duration, format_reading, format_value};
 use ds_core::reading::{Component, Kind, SensorInfo};
@@ -38,6 +38,7 @@ struct Test {
     limit: f64,
     duration: Duration,
     stopping: bool,
+    saved_as_baseline: bool,
 }
 
 impl Default for Stress {
@@ -66,8 +67,8 @@ impl Stress {
         Some(test.supervisor.worker_pid())
     }
 
-    fn duration(&self) -> Duration {
-        Duration::from_secs(self.minutes * 60)
+    fn duration(&self, bench: &TestBench) -> Duration {
+        bench.minute * self.minutes as u32
     }
 }
 
@@ -213,7 +214,7 @@ fn limit(window: &Window, main: &SensorInfo) -> f64 {
 
 fn confirm(ui: &mut Ui, window: &mut Window, main: &SensorInfo) {
     let limit = limit(window, main);
-    let duration = format_duration(window.stress.duration());
+    let duration = format_duration(window.stress.duration(&window.bench));
     ui.heading(format!(
         "Test the {} for {duration}?",
         part_name(main.component)
@@ -250,7 +251,7 @@ fn part_name(component: Component) -> &'static str {
 }
 
 fn start(window: &mut Window, main: &SensorInfo, limit: f64) {
-    let duration = window.stress.duration();
+    let duration = window.stress.duration(&window.bench);
     let workload = if main.component == Component::Gpu {
         "gpu"
     } else {
@@ -282,6 +283,7 @@ fn start(window: &mut Window, main: &SensorInfo, limit: f64) {
                 limit,
                 duration,
                 stopping: false,
+                saved_as_baseline: false,
             });
         }
         Err(refusals) => window.stress.refusals = refusals,
@@ -411,6 +413,12 @@ fn verdict(ui: &mut Ui, window: &mut Window, result: &TestResult) {
     for reason in &result.verdict.reasons {
         ui.label(reason);
     }
+    if let Some(comparison) = &result.comparison {
+        // A warning already says the same.
+        if !result.verdict.reasons.contains(comparison) {
+            ui.label(comparison);
+        }
+    }
     if let Some(error) = &result.save_error {
         ui.colored_label(
             palette.warning,
@@ -425,6 +433,23 @@ fn verdict(ui: &mut Ui, window: &mut Window, result: &TestResult) {
                 window
                     .notices
                     .push(Notice(format!("Could not open the report: {e}.")));
+            }
+        }
+        if let (Some(candidate), Some(test)) = (&result.candidate, &mut window.stress.test) {
+            if test.saved_as_baseline {
+                ui.label("Saved as your baseline");
+            } else if ui
+                .button("Save as baseline")
+                .on_hover_text("Later tests of the same length are compared with this one.")
+                .clicked()
+            {
+                match candidate.save(&baselines(&window.paths.data)) {
+                    Ok(()) => test.saved_as_baseline = true,
+                    Err(e) => {
+                        let text = format!("Could not save the baseline: {e}.");
+                        window.notices.push(Notice(text));
+                    }
+                }
             }
         }
         if ui.button("New test").clicked() {

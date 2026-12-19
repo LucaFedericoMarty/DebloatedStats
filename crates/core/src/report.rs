@@ -1,5 +1,6 @@
 //! Writes the report a person reads, and the summary the app reads back.
 
+use crate::baseline::{Baseline, compare};
 use crate::display::{component_name, format_duration, format_reading, format_value};
 use crate::files::write_atomic;
 use crate::reading::{Component, Kind, SensorId, SensorInfo};
@@ -66,10 +67,18 @@ impl RunSummary {
 }
 
 /// Writes `report.html` and `summary.json` into the test's folder.
-pub fn write_report(run: &RunRecord, verdict: &Verdict, folder: &Path) -> io::Result<()> {
+pub fn write_report(
+    run: &RunRecord,
+    verdict: &Verdict,
+    baseline: Option<&Baseline>,
+    folder: &Path,
+) -> io::Result<()> {
     let summary = serde_json::to_vec_pretty(&RunSummary::new(run, verdict))?;
     write_atomic(&folder.join(SUMMARY), &summary)?;
-    write_atomic(&folder.join(REPORT), html(run, verdict).as_bytes())
+    write_atomic(
+        &folder.join(REPORT),
+        html(run, verdict, baseline).as_bytes(),
+    )
 }
 
 const STYLE: &str = "
@@ -88,7 +97,7 @@ polyline{fill:none;stroke:var(--accent);stroke-width:1.5;vector-effect:non-scali
 line{stroke:var(--warn);stroke-dasharray:6 4;vector-effect:non-scaling-stroke}figure{margin:20px 0}
 ";
 
-fn html(run: &RunRecord, verdict: &Verdict) -> String {
+fn html(run: &RunRecord, verdict: &Verdict, baseline: Option<&Baseline>) -> String {
     let info = &run.info;
     let mut out = String::new();
     let title = format!("{} stress test", component_name(info.part));
@@ -113,7 +122,7 @@ fn html(run: &RunRecord, verdict: &Verdict) -> String {
     }
     readings(&mut out, run);
     graphs(&mut out, run);
-    healthy(&mut out, run);
+    healthy(&mut out, run, baseline);
     details(&mut out, run);
     out.push_str("</body></html>\n");
     out
@@ -252,7 +261,7 @@ fn points(run: &RunRecord, id: &SensorId) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn healthy(out: &mut String, run: &RunRecord) {
+fn healthy(out: &mut String, run: &RunRecord, baseline: Option<&Baseline>) {
     out.push_str("<h2>Compared with a healthy PC</h2>");
 
     out.push_str("<p><strong>Limits reported by your hardware.</strong> ");
@@ -279,8 +288,21 @@ fn healthy(out: &mut String, run: &RunRecord) {
     });
     out.push_str("</p>");
 
-    out.push_str(
-        "<p><strong>Your own baseline.</strong> There is no saved run to compare with yet.</p>",
+    let own = match baseline.map(|baseline| (baseline, compare(run, baseline))) {
+        None => "There is no saved run to compare with yet.".to_string(),
+        Some((_, Err(mismatch))) => mismatch.describe().to_string(),
+        Some((baseline, Ok(comparison))) => format!(
+            "It settled at {:.1} °C. {}",
+            baseline.temperature,
+            comparison.describe()
+        )
+        .replacen("It settled", "That run settled", 1)
+        .replacen(". It settled", ". This one settled", 1),
+    };
+    let _ = write!(
+        out,
+        "<p><strong>Your own baseline.</strong> {}</p>",
+        escape(&own)
     );
 
     let guidance = match run.info.part {
@@ -347,7 +369,7 @@ mod tests {
 
     fn report(run: &RunRecord) -> (String, serde_json::Value) {
         let dir = tempfile::tempdir().unwrap();
-        write_report(run, &judge(run, None), dir.path()).unwrap();
+        write_report(run, &judge(run, None), None, dir.path()).unwrap();
         let summary = fs::read_to_string(dir.path().join("summary.json")).unwrap();
         let html = fs::read_to_string(dir.path().join("report.html")).unwrap();
         (html, serde_json::from_str(&summary).unwrap())
@@ -383,6 +405,29 @@ mod tests {
     }
 
     #[test]
+    fn the_baseline_comparison_is_told_in_full() {
+        let earlier = examples::run(&[40.0, 70.0, 70.0, 70.0]);
+        let baseline = Baseline::from_run(&earlier, &judge(&earlier, None)).unwrap();
+        let text = |run: &RunRecord| {
+            let dir = tempfile::tempdir().unwrap();
+            let verdict = judge(run, Some(&baseline));
+            write_report(run, &verdict, Some(&baseline), dir.path()).unwrap();
+            fs::read_to_string(dir.path().join(REPORT)).unwrap()
+        };
+        let hotter = text(&examples::run(&[40.0, 79.0, 79.0, 79.0]));
+        for part in [
+            "That run settled at 70.0 °C",
+            "This one settled 9.0 °C hotter",
+            "Warning",
+        ] {
+            assert!(hotter.contains(part), "{part}");
+        }
+        let mut other = examples::run(&[40.0, 79.0]);
+        other.info.seconds = 120;
+        assert!(text(&other).contains("another duration"));
+    }
+
+    #[test]
     fn guidance_is_marked_as_approximate() {
         let (html, _) = report(&examples::run(&[40.0]));
         assert!(html.to_lowercase().contains("approximate"));
@@ -400,7 +445,7 @@ mod tests {
         let parent = tempfile::tempdir().unwrap();
         let folder = parent.path().join("home-of-somebody");
         let run = examples::run(&[40.0, 60.0]);
-        write_report(&run, &judge(&run, None), &folder).unwrap();
+        write_report(&run, &judge(&run, None), None, &folder).unwrap();
         for file in ["report.html", "summary.json"] {
             let text = fs::read_to_string(folder.join(file)).unwrap();
             for forbidden in ["http:", "https:", "//", "<script", "home-of-somebody"] {
@@ -474,6 +519,6 @@ mod tests {
             crate::reading::Reading::Value(9.0),
         );
         let folder = std::env::var("DS_REPORT").unwrap();
-        write_report(&run, &judge(&run, None), Path::new(&folder)).unwrap();
+        write_report(&run, &judge(&run, None), None, Path::new(&folder)).unwrap();
     }
 }
