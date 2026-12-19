@@ -2,8 +2,11 @@
 
 mod cpu;
 mod files;
+mod gpu;
+mod gpu_metrics;
 mod hwmon;
 mod memory;
+mod storage;
 
 use ds_core::reading::{Provider, Reading, SensorId, SensorInfo};
 use std::path::PathBuf;
@@ -19,7 +22,9 @@ impl LinuxProvider {
         LinuxProvider {
             parts: vec![
                 Box::new(cpu::Cpu::new(root.clone())),
-                Box::new(memory::Memory::new(root)),
+                Box::new(gpu::Gpus::new(root.clone())),
+                Box::new(memory::Memory::new(root.clone())),
+                Box::new(storage::Storage::new(root)),
             ],
         }
     }

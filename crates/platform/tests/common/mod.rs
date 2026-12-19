@@ -57,10 +57,12 @@ impl Fixture {
         fs::remove_file(self.path(path)).unwrap();
     }
 
+    #[allow(dead_code)]
     pub fn deny(&self, path: &str) {
         fs::set_permissions(self.path(path), fs::Permissions::from_mode(0o000)).unwrap();
     }
 
+    #[allow(dead_code)] // Each test file uses a different part of this module.
     pub fn allow(&self, path: &str) {
         fs::set_permissions(self.path(path), fs::Permissions::from_mode(0o644)).unwrap();
     }
